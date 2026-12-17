@@ -1,4 +1,4 @@
-<!-- frontend-ai-kit: managed file. Re-running the installer updates it; put project-specific rules in your own docs. -->
+<!-- ai-skills: managed file. Re-running the installer updates it; put project-specific rules in your own docs. -->
 # Accessibility conventions
 
 Accessibility is part of done.

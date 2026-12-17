@@ -1,0 +1,64 @@
+{
+  "note": "Skills installed by BoomAI, per pack. Re-running the installer replaces them.",
+  "packs": {
+    "frontend": [
+      "angular-animations",
+      "angular-component-standards",
+      "angular-developer",
+      "angular-feature-architecture",
+      "angular-new-app",
+      "angular-patterns",
+      "angular-rxjs",
+      "angular-signals",
+      "angular-ssr-hydration",
+      "angular-testing",
+      "angular-zoneless-control-flow",
+      "design-systems",
+      "replicate-website",
+      "my-coding-habits",
+      "advanced-animations",
+      "css-animations",
+      "view-transitions-scroll-driven",
+      "web-animations",
+      "web-animations-gsap-motion",
+      "accessibility-review",
+      "core-web-vitals",
+      "performance-audit",
+      "semantic-html-a11y",
+      "css-styling",
+      "modern-css",
+      "typescript-safety",
+      "typescript-strict"
+    ],
+    "backend": [
+      "api-contract",
+      "postgresql-table-design",
+      "supabase-postgres-best-practices",
+      "nestjs-best-practices",
+      "nestjs-core",
+      "auth-jwt",
+      "security-review",
+      "nest-testing"
+    ],
+    "embedded": [
+      "embedded-c-safety",
+      "stm32-hal-registers",
+      "stm32-build-flash-debug"
+    ],
+    "engineering": [
+      "api-first-workflow",
+      "verification-before-completion",
+      "code-review-and-quality",
+      "code-simplification"
+    ],
+    "shopify": [
+      "shopify-admin-graphql",
+      "shopify-product-catalog",
+      "shopify-cart-and-checkout",
+      "shopify-storefront-ux",
+      "shopify-liquid-patterns",
+      "shopify-theme-architecture",
+      "shopify-theme-deploy"
+    ]
+  }
+}

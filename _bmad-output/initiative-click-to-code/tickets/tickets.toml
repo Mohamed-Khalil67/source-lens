@@ -1,0 +1,51 @@
+[[epic]]
+id = 1
+slug = "epic-jump-to-ide"
+title = "Jump to the IDE from the page"
+description = "Alt+click or the picker opens the element's template line in the IDE, with or without the panel open."
+covers = ["CAP-1", "CAP-3", "CAP-4", "E01"]
+okrs = ["OKR-1", "OKR-2"]
+
+[[epic]]
+id = 5
+slug = "epic-quality-rails"
+title = "Quality rails"
+description = "Fixture apps, unit and e2e tests and CI report the correct-jump rate on every PR; dist/ is built, not committed."
+covers = ["CAP-8", "E05"]
+okrs = ["OKR-1", "OKR-4"]
+
+[[epic]]
+id = 2
+slug = "epic-zero-setup-paths"
+title = "Zero-setup path mapping"
+description = "The project root is detected and every source-map path maps to the right file on disk, with a test jump that explains failures."
+covers = ["CAP-2", "CAP-3", "CAP-5", "E02"]
+okrs = ["OKR-1", "OKR-3"]
+after = [{ epic = 1, needs = "the open service in the service worker" }]
+
+[[epic]]
+id = 3
+slug = "epic-every-target"
+title = "Every target of an element"
+description = "The component class, SCSS/CSS rule, parent component and event handler of an element each open at the right line."
+covers = ["CAP-1", "CAP-6", "E03"]
+okrs = ["OKR-1"]
+after = [{ epic = 1, needs = "resolver and open service" }, { epic = 2, needs = "path mapping" }]
+
+[[epic]]
+id = 4
+slug = "epic-symptom-to-source"
+title = "From errors and requests to the line"
+description = "Console errors and network calls open the line that logged or sent them through the shared open service."
+covers = ["CAP-7", "E04"]
+okrs = ["OKR-1"]
+after = [{ epic = 1, needs = "open service" }, { epic = 2, needs = "path mapping" }]
+
+[[epic]]
+id = 6
+slug = "epic-framework-adapters"
+title = "Framework adapters"
+description = "Angular code sits behind one adapter interface, and React and Vue adapters pass the same e2e suite."
+covers = ["CAP-1", "CAP-9", "E06"]
+okrs = ["OKR-1"]
+after = [{ epic = 5, needs = "fixture e2e suite" }]
