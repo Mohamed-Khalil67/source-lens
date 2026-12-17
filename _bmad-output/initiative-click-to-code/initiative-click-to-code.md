@@ -3,7 +3,7 @@ type: initiative
 title: "Developers jump from any element in the browser to its source line in the IDE"
 okrs: [OKR-1, OKR-2, OKR-3, OKR-4]
 sources: ["_bmad-output/initiative-click-to-code/prd-click-to-code/prd-click-to-code.md", "README.md", "src/"]
-companions: ["_bmad-output/initiative-click-to-code/arch-spine-click-to-code/arch-spine-click-to-code.md"]
+companions: ["_bmad-output/initiative-click-to-code/arch-spine-click-to-code/arch-spine-click-to-code.md", "_bmad-output/initiative-click-to-code/ux-system-click-to-code/DESIGN.md", "_bmad-output/initiative-click-to-code/ux-system-click-to-code/EXPERIENCE.md"]
 risk: medium
 ---
 

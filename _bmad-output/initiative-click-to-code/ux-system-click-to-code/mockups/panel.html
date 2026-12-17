@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Source Lens — UI mockup</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f4f6fb, #151826); --surface: light-dark(#ffffff, #1d2133); --sunken: light-dark(#eaeef6, #11131e);
+  --ink: light-dark(#1c2233, #e3e7f2); --ink-2: light-dark(#4d566d, #a9b1c7); --ink-3: light-dark(#6e778d, #7f88a1);
+  --line: light-dark(#d9deea, #2c3148); --lens: light-dark(#3550e6, #8ea2ff); --lens-soft: light-dark(#e6eaff, #252c55);
+  --on-lens: light-dark(#ffffff, #0f1330); --ok: light-dark(#1e8a5a, #5bd19a); --ok-soft: light-dark(#e3f5ec, #173326);
+  --warn: light-dark(#9a5c00, #f2b44c); --warn-soft: light-dark(#fff3dc, #3a2d14); --bad: light-dark(#c2303a, #ff7a80);
+  --bad-soft: light-dark(#fde8ea, #3d1d24);
+  --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  --float: 0 4px 16px rgba(15, 19, 48, .18);
+}
+:root.dark { color-scheme: dark; } :root.light { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.45 var(--sans); color: var(--ink); background: light-dark(#dfe3ee, #0b0d16); padding: 24px; }
+h1 { font-size: 18px; margin: 0 0 4px; } .lede { color: var(--ink-2); margin: 0 0 20px; max-width: 70ch; }
+.mode { float: right; }
+.board { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+figure { margin: 0; } figcaption { font-weight: 650; margin-bottom: 8px; } figcaption small { display: block; font-weight: 400; color: var(--ink-2); }
+.panel { width: 380px; height: 640px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+.mono, code { font-family: var(--mono); font-size: 12px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--lens); outline-offset: 2px; }
+
+.topbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--surface); border-bottom: 1px solid var(--line); height: 44px; }
+.brand { display: flex; align-items: center; gap: 6px; font-weight: 650; }
+.logo { width: 18px; height: 18px; border-radius: 5px; background: var(--lens); display: grid; place-items: center; color: var(--on-lens); font-size: 11px; font-weight: 800; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--paper); font-size: 12px; color: var(--ink-2); min-width: 0; }
+.chip b { color: var(--ink); font-weight: 600; } .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); } .dot.off { background: var(--line); }
+.spacer { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 4px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 6px; }
+.btn.primary { background: var(--lens); border-color: var(--lens); color: var(--on-lens); font-weight: 600; }
+.btn.big { padding: 8px 14px; width: 100%; justify-content: center; font-size: 14px; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+
+.tabs { display: flex; gap: 2px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.tab { border: 0; background: none; padding: 8px 8px 7px; color: var(--ink-2); border-bottom: 2px solid transparent; display: inline-flex; gap: 5px; align-items: center; }
+.tab[aria-selected="true"] { color: var(--lens); border-bottom-color: var(--lens); font-weight: 600; }
+.count { font-size: 11px; border-radius: 999px; padding: 0 6px; background: var(--sunken); color: var(--ink-2); }
+.count.bad { background: var(--bad-soft); color: var(--bad); }
+.body { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.crumbs { font-family: var(--mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumbs b { color: var(--ink); }
+.el-name { font-size: 15px; font-weight: 650; margin: 6px 0 2px; display: flex; align-items: center; gap: 8px; }
+.cmp { color: var(--ink-2); font-size: 12px; }
+.badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; }
+.badge.exact { background: var(--ok-soft); color: var(--ok); } .badge.approx { background: var(--warn-soft); color: var(--warn); }
+.loc { margin: 10px 0; padding: 6px 8px; background: var(--sunken); border-radius: 4px; display: flex; justify-content: space-between; }
+.loc span { color: var(--ink-3); }
+.row2 { display: flex; gap: 8px; margin-top: 8px; } .row2 .btn { flex: 1; justify-content: center; }
+.hint { color: var(--ink-3); font-size: 12px; text-align: center; margin-top: 6px; } kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface); }
+
+.list { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.list h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); padding: 8px 12px 4px; }
+.item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
+.item:hover { background: var(--lens-soft); }
+.ico { width: 22px; height: 22px; border-radius: 5px; background: var(--sunken); display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--ink-2); flex: none; }
+.item .lbl { flex: 1; min-width: 0; } .item .lbl small { display: block; color: var(--ink-3); font-size: 11px; }
+.item .mono { color: var(--lens); }
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+summary { cursor: pointer; font-weight: 600; } summary span { color: var(--ink-3); font-weight: 400; }
+
+.setup h2 { font-size: 15px; margin: 0 0 4px; } .setup p { margin: 0 0 12px; color: var(--ink-2); }
+.check { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); align-items: flex-start; }
+.check .num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+.num.ok { background: var(--ok-soft); color: var(--ok); } .num.todo { background: var(--warn-soft); color: var(--warn); } .num.off { background: var(--sunken); color: var(--ink-3); }
+.check .lbl { flex: 1; } .check .lbl small { display: block; color: var(--ink-3); }
+.field { display: flex; gap: 6px; margin-top: 6px; } .field input, .field select { flex: 1; font: 12px var(--mono); padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); }
+
+.prob { border-top: 1px solid var(--line); padding: 9px 12px; display: flex; gap: 10px; }
+.prob .ico.bad { background: var(--bad-soft); color: var(--bad); } .prob .ico.warn { background: var(--warn-soft); color: var(--warn); }
+.prob .lbl { flex: 1; min-width: 0; } .prob .msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prob .meta { display: flex; justify-content: space-between; color: var(--ink-3); font-size: 11px; margin-top: 2px; }
+.prob .meta button { border: 0; background: none; padding: 0; color: var(--lens); font: 11px var(--mono); }
+.seg { display: flex; gap: 4px; } .seg button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--lens-soft); border-color: var(--lens); color: var(--lens); font-weight: 600; }
+
+/* fake app page + overlay */
+.page { width: 560px; height: 640px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; color: #1d1d1f; color-scheme: light; position: relative; font-family: system-ui, sans-serif; }
+.urlbar { background: #eef0f4; padding: 8px 12px; font-size: 12px; color: #555; border-bottom: 1px solid #dcdfe6; }
+.app-head { padding: 14px 20px; border-bottom: 1px solid #eee; font-weight: 700; display: flex; justify-content: space-between; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 20px; }
+.pc { border: 1px solid #e3e3e8; border-radius: 10px; padding: 12px; } .pc .img { height: 90px; background: #f0f1f5; border-radius: 6px; margin-bottom: 8px; }
+.pc .price { color: #555; font-size: 13px; } .pc button { margin-top: 8px; width: 100%; border: 0; border-radius: 6px; padding: 8px; background: #111; color: #fff; }
+.hl { position: absolute; outline: 2px solid #3550e6; background: rgba(53, 80, 230, .18); border-radius: 6px; pointer-events: none; }
+.tag { position: absolute; background: #1c2233; color: #fff; font: 12px var(--mono); padding: 5px 8px; border-radius: 8px; box-shadow: var(--float); white-space: nowrap; }
+.tag b { color: #8ea2ff; font-weight: 600; } .tag .ex { color: #5bd19a; }
+.toast { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; background: #1c2233; color: #fff; padding: 9px 14px; border-radius: 8px; box-shadow: var(--float); font-size: 12px; display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.toast .dot { background: #5bd19a; }
+.cursor { position: absolute; font-size: 12px; background: #fff3dc; color: #9a5c00; border-radius: 4px; padding: 1px 6px; border: 1px solid #f2b44c; }
+</style>
+</head>
+<body>
+<button type="button" class="btn mode" id="mode">Toggle dark / light</button>
+<h1>Source Lens — UI mockup</h1>
+<p class="lede">Static mockup for the UX system (DESIGN.md and EXPERIENCE.md win on conflict). The jump to the IDE comes first: the panel opens on <b>Element</b>, the page shows where a click will go, and setup lives in the status chip.</p>
+
+<div class="board">
+
+<figure>
+  <figcaption>1 · On the page (Alt held)<small>Overlay shows the target line before the click; toast confirms the jump (UJ-1)</small></figcaption>
+  <div class="page" aria-label="Example app page with overlay">
+    <div class="urlbar">localhost:4200/products</div>
+    <div class="app-head"><span>Shop</span><span>Cart (2)</span></div>
+    <div class="grid">
+      <div class="pc"><div class="img"></div><div>Desk lamp</div><div class="price">€ 39.00</div><button type="button">Add to cart</button></div>
+      <div class="pc"><div class="img"></div><div>Notebook</div><div class="price">€ 6.50</div><button type="button">Add to cart</button></div>
+      <div class="pc"><div class="img"></div><div>Pen set</div><div class="price">€ 12.00</div><button type="button">Add to cart</button></div>
+      <div class="pc"><div class="img"></div><div>Mug</div><div class="price">€ 9.90</div><button type="button">Add to cart</button></div>
+    </div>
+    <div class="hl" style="left:32px; top:258px; width:228px; height:36px"></div>
+    <div class="tag" style="left:32px; top:226px">button · <b>ProductCard</b> · product-card.component.html:<span class="ex">18</span></div>
+    <div class="cursor" style="left:190px; top:300px">Alt + click</div>
+    <div class="toast"><span class="dot"></span>Opened product-card.component.html:18 in VS Code</div>
+  </div>
+</figure>
+
+<figure>
+  <figcaption>2 · Element tab (home)<small>Source card, one primary action, targets, details folded (UJ-1, UJ-2)</small></figcaption>
+  <div class="panel">
+    <div class="topbar"><span class="brand"><span class="logo">S</span>Source Lens</span>
+      <button type="button" class="chip" aria-label="Setup: my-app, VS Code, all checks passed"><span class="dot"></span><b>my-app</b>· VS Code</button>
+      <span class="spacer"></span><button type="button" class="btn primary">⌖ Pick</button></div>
+    <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Element</button><button class="tab" role="tab">Problems <span class="count bad">3</span></button><button class="tab" role="tab">Console</button><button class="tab" role="tab">Network</button><button class="tab" role="tab">More ▾</button></div>
+    <div class="body">
+      <div class="card">
+        <div class="crumbs">app-root › shop-layout › product-list › product-card › <b>button</b></div>
+        <div class="el-name">&lt;button&gt; Add to cart <span class="badge exact">Exact</span></div>
+        <div class="cmp">in <b>ProductCardComponent</b></div>
+        <div class="loc mono">src/app/products/product-card/product-card.component.html<span>:18:5</span></div>
+        <button type="button" class="btn primary big">Open in VS Code</button>
+        <div class="row2"><button type="button" class="btn">Copy path</button><button type="button" class="btn">Show in hierarchy</button></div>
+        <div class="hint"><kbd>Enter</kbd> open · <kbd>↑</kbd><kbd>↓</kbd> parent / child</div>
+      </div>
+      <div class="list"><h3>Go to</h3>
+        <button type="button" class="item"><span class="ico">&lt;&gt;</span><span class="lbl">Template</span><span class="mono">.html:18</span></button>
+        <button type="button" class="item"><span class="ico">TS</span><span class="lbl">Component class</span><span class="mono">.ts:12</span></button>
+        <button type="button" class="item"><span class="ico">#</span><span class="lbl">Styles<small>.add-btn, 2 rules</small></span><span class="mono">.scss:31</span></button>
+        <button type="button" class="item"><span class="ico">↑</span><span class="lbl">Parent component<small>ProductListComponent</small></span><span class="mono">.html:9</span></button>
+        <button type="button" class="item"><span class="ico">ƒ</span><span class="lbl">(click) handler<small>addToCart()</small></span><span class="mono">.ts:27</span></button>
+      </div>
+      <details><summary>Inputs &amp; state <span>· 3</span></summary></details>
+      <details><summary>Box &amp; layout <span>· no problems</span></summary></details>
+    </div>
+  </div>
+</figure>
+
+<figure>
+  <figcaption>3 · First run<small>Setup card with three checks and Test jump (UJ-4)</small></figcaption>
+  <div class="panel">
+    <div class="topbar"><span class="brand"><span class="logo">S</span>Source Lens</span>
+      <button type="button" class="chip" aria-label="Setup: project folder not confirmed"><span class="dot warn"></span>Confirm project folder</button>
+      <span class="spacer"></span><button type="button" class="btn primary">⌖ Pick</button></div>
+    <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">Element</button><button class="tab" role="tab">Problems</button><button class="tab" role="tab">Console</button><button class="tab" role="tab">Network</button><button class="tab" role="tab">More ▾</button></div>
+    <div class="body">
+      <div class="card setup">
+        <h2>Set up jumps to your IDE</h2>
+        <p>Three checks, about a minute. You can change them later from the chip at the top.</p>
+        <div class="check"><span class="num ok">✓</span><span class="lbl">App found<small>Angular 21.0 · development build · localhost:4200</small></span></div>
+        <div class="check"><span class="num todo">2</span><span class="lbl">Project folder<small>Found from the source maps. Is this right?</small>
+          <span class="field"><input value="C:\work\shop-app" aria-label="Project folder"><button type="button" class="btn primary">Confirm</button></span></span></div>
+        <div class="check"><span class="num off">3</span><span class="lbl">Editor<small>Which IDE should open files?</small>
+          <span class="field"><select aria-label="Editor"><option>VS Code</option><option>Cursor</option><option>WebStorm</option></select><button type="button" class="btn">Test jump</button></span></span></div>
+      </div>
+      <div class="card" style="text-align:center; color:var(--ink-2)">
+        <div style="font-size:28px">⌖</div>
+        Hold <kbd>Alt</kbd> and click any element on the page,<br>or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>.
+      </div>
+    </div>
+  </div>
+</figure>
+
+<figure>
+  <figcaption>4 · Problems<small>Errors and failed calls in one list, each with its line (UJ-3)</small></figcaption>
+  <div class="panel">
+    <div class="topbar"><span class="brand"><span class="logo">S</span>Source Lens</span>
+      <button type="button" class="chip"><span class="dot"></span><b>shop-app</b>· VS Code</button>
+      <span class="spacer"></span><button type="button" class="btn primary">⌖ Pick</button></div>
+    <div class="tabs" role="tablist"><button class="tab" role="tab">Element</button><button class="tab" role="tab" aria-selected="true">Problems <span class="count bad">3</span></button><button class="tab" role="tab">Console</button><button class="tab" role="tab">Network</button><button class="tab" role="tab">More ▾</button></div>
+    <div class="body">
+      <div class="seg" role="group" aria-label="Show"><button type="button" aria-pressed="true">All 3</button><button type="button" aria-pressed="false">Errors 1</button><button type="button" aria-pressed="false">Failed calls 2</button></div>
+      <div class="list" role="log">
+        <div class="prob"><span class="ico bad">!</span><span class="lbl"><div class="msg">TypeError: Cannot read properties of undefined (reading 'price')</div>
+          <div class="meta"><button type="button">cart-summary.component.ts:44</button><span>×12 · 10:42:03</span></div></span></div>
+        <div class="prob"><span class="ico bad">500</span><span class="lbl"><div class="msg">POST /api/cart/items — Internal Server Error</div>
+          <div class="meta"><button type="button">cart.service.ts:31</button><span>from ProductCard · 10:42:01</span></div></span></div>
+        <div class="prob"><span class="ico warn">401</span><span class="lbl"><div class="msg">GET /api/user/me — Unauthorized</div>
+          <div class="meta"><button type="button">auth.service.ts:18</button><span>from AppComponent · 10:41:58</span></div></span></div>
+      </div>
+      <div class="card" style="color:var(--ink-2); font-size:12px">Click a line to open it in VS Code. Full logs are in <b>Console</b>, every call in <b>Network</b>.</div>
+    </div>
+  </div>
+</figure>
+
+</div>
+<script>
+  const root = document.documentElement;
+  document.getElementById('mode').addEventListener('click', () => {
+    const dark = root.classList.contains('dark') || (!root.classList.contains('light') && matchMedia('(prefers-color-scheme: dark)').matches);
+    root.classList.toggle('dark', !dark); root.classList.toggle('light', dark);
+  });
+</script>
+</body>
+</html>
