@@ -187,6 +187,47 @@ function setLabel(el: Element): void {
   els.label.hidden = false;
 }
 
+// ───────────── toast: the result of an Alt+click jump ─────────────
+// Its own popover, so it stays up after the pick overlay is put away.
+const TOAST_CSS = `
+  :host { all: initial; }
+  .toast {
+    position: fixed; inset-block-end: 18px; inset-inline-start: 50%; translate: -50% 0;
+    max-inline-size: min(560px, 90vw); box-sizing: border-box;
+    font: 500 12px/1.4 ui-sans-serif, system-ui, sans-serif; color: #fff; background: #202124;
+    padding: 8px 14px; border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .3);
+    border-inline-start: 4px solid #5bd19a; overflow-wrap: anywhere; pointer-events: none;
+  }
+  .toast[data-tone="warn"] { border-color: #f2b44c; }
+  .toast[data-tone="bad"] { border-color: #f28b82; }
+`;
+let toastHost: HTMLDivElement | null = null;
+let toastEl: HTMLDivElement | null = null;
+let toastTimer = 0;
+export function toast(text: string, tone: 'ok' | 'warn' | 'bad' = 'ok'): void {
+  if (!toastHost?.isConnected || !toastEl) {
+    toastHost = document.createElement('div');
+    toastHost.setAttribute('data-felens-ui', '');
+    toastHost.setAttribute('popover', 'manual');
+    toastHost.style.cssText = 'all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;pointer-events:none;z-index:2147483647;';
+    const root = toastHost.attachShadow({ mode: 'closed' });
+    root.innerHTML = `<style>${TOAST_CSS}</style><div class="toast" role="status"></div>`;
+    toastEl = root.querySelector<HTMLDivElement>('.toast');
+    document.documentElement.append(toastHost);
+  }
+  if (!toastEl) return;
+  toastEl.textContent = text;
+  toastEl.dataset.tone = tone;
+  try {
+    if (toastHost.matches(':popover-open')) toastHost.hidePopover();
+    toastHost.showPopover();
+  } catch { /* popover unsupported: the toast still sits in the page's DOM */ }
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    try { toastHost?.hidePopover(); } catch { /* already hidden */ }
+  }, 4000);
+}
+
 const isOurs = (el: Element | null): boolean => !!el && (el === host || !!el.closest('[data-felens-ui]'));
 
 // Topmost page element at a point, descending into open shadow roots

@@ -1,6 +1,7 @@
 // Source Lens service worker. Stateless on purpose: Chrome can stop it at any
 // time, so per-page data lives in the content script and settings in chrome.storage.
-import { isRecord } from '../shared/messages';
+import { isRecord, type OpenInIdeRequest, type OpenInIdeResult } from '../shared/messages';
+import { openInIde } from './open';
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
@@ -18,11 +19,35 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-// Per-tab error badge, reported by the content script.
-chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+function parseOpenRequest(m: Record<string, unknown>): OpenInIdeRequest | null {
+  const { file, line, col } = m;
+  if (typeof file !== 'string' || !file) return null;
+  if (!Number.isInteger(line) || (line as number) < 1) return null;
+  if (!Number.isInteger(col) || (col as number) < 1) return null;
+  return { type: 'open-in-ide', file, line: line as number, col: col as number };
+}
+
+chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  // Only the extension's own pages and content scripts may ask.
+  if (sender.id !== chrome.runtime.id || !isRecord(message)) return false;
+
+  if (message.type === 'open-in-ide') {
+    const req = parseOpenRequest(message);
+    const tab = sender.tab;
+    if (!req || !tab) {
+      const bad: OpenInIdeResult = { ok: false, reason: 'Bad open request.' };
+      sendResponse(bad);
+      return false;
+    }
+    void openInIde(tab, req).then(sendResponse);
+    return true; // answer after the async open
+  }
+
+  // Per-tab error badge, reported by the content script.
   const tabId = sender.tab?.id;
-  if (!isRecord(message) || message.type !== 'badge' || tabId == null) return;
+  if (message.type !== 'badge' || tabId == null) return false;
   const count = Number(message.errors) || 0;
   void chrome.action.setBadgeText({ tabId, text: count ? String(Math.min(count, 99)) : '' });
   void chrome.action.setBadgeBackgroundColor({ tabId, color: '#d93025' });
+  return false;
 });

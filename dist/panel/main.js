@@ -362,6 +362,33 @@ function jsonTree(value, key = null, depth = 0) {
   return `<div class="j-row">${label}<span class="${cls}">${esc(text)}</span></div>`;
 }
 
+// src/shared/template.ts
+function findTemplateLine(text, desc) {
+  if (!text || !desc.tag) return null;
+  const lines = text.split("\n");
+  const tagRe = new RegExp(`<${desc.tag.replace(/-/g, "\\-")}(?=[\\s>/]|$)`, "i");
+  let best = null;
+  lines.forEach((l, i) => {
+    if (!tagRe.test(l)) return;
+    const chunk = lines.slice(i, i + 8).join(" ").split(/>(?![^"]*")/)[0] ?? "";
+    let score = 1;
+    if (desc.id && chunk.includes(`id="${desc.id}"`)) score += 6;
+    for (const c of desc.classes) if (new RegExp(`[\\s"'.]${c.replace(/[.*+?^${}()|[\]\\:/]/g, "\\$&")}(?=[\\s"'])`).test(chunk)) score += 2;
+    for (const a of desc.attrs) if (chunk.includes(a)) score += 1;
+    if (desc.text && lines.slice(i, i + 4).join(" ").includes(desc.text.slice(0, 20))) score += 3;
+    if (!best || score > best.score) best = { line: i + 1, score };
+  });
+  return best;
+}
+async function templateFor(tsFile, scripts) {
+  const htmlFile = tsFile.replace(/\.ts$/, ".html");
+  const html = await findSource(htmlFile, scripts);
+  if (html != null) return { file: htmlFile, text: html };
+  const ts = await findSource(tsFile, scripts);
+  if (ts == null || !/template\s*:\s*`/.test(ts)) return null;
+  return { file: tsFile, text: ts, inline: true };
+}
+
 // src/panel/core/code.ts
 var TS_KEYWORDS = new Set("abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends false finally for from function get if implements import in instanceof interface let new null of private protected public readonly return set static super switch this throw true try type typeof undefined var void while yield".split(" "));
 function highlightTs(line) {
@@ -433,31 +460,8 @@ document.addEventListener("click", (e) => {
     if (next) fig.replaceWith(next);
   })();
 });
-function findTemplateLine(text, desc) {
-  if (!text || !desc.tag) return null;
-  const lines = text.split("\n");
-  const tagRe = new RegExp(`<${desc.tag.replace(/-/g, "\\-")}(?=[\\s>/]|$)`, "i");
-  let best = null;
-  lines.forEach((l, i) => {
-    if (!tagRe.test(l)) return;
-    const chunk = lines.slice(i, i + 8).join(" ").split(/>(?![^"]*")/)[0] ?? "";
-    let score = 1;
-    if (desc.id && chunk.includes(`id="${desc.id}"`)) score += 6;
-    for (const c of desc.classes) if (new RegExp(`[\\s"'.]${c.replace(/[.*+?^${}()|[\]\\:/]/g, "\\$&")}(?=[\\s"'])`).test(chunk)) score += 2;
-    for (const a of desc.attrs) if (chunk.includes(a)) score += 1;
-    if (desc.text && lines.slice(i, i + 4).join(" ").includes(desc.text.slice(0, 20))) score += 3;
-    if (!best || score > best.score) best = { line: i + 1, score };
-  });
-  return best;
-}
-async function templateFor(tsFile) {
-  const scripts = await pageScripts();
-  const htmlFile = tsFile.replace(/\.ts$/, ".html");
-  const html = await findSource(htmlFile, scripts);
-  if (html != null) return { file: htmlFile, text: html };
-  const ts = await findSource(tsFile, scripts);
-  if (ts == null || !/template\s*:\s*`/.test(ts)) return null;
-  return { file: tsFile, text: ts, inline: true };
+async function templateFor2(tsFile) {
+  return templateFor(tsFile, await pageScripts());
 }
 
 // src/panel/features/console/errors.ts
@@ -835,7 +839,7 @@ async function loadCode(sel) {
     if (S.selection === sel && box2) box2.innerHTML = html;
   }
   const owner = sel.elementIsHost ? parent : focus;
-  const tpl = owner?.file ? await templateFor(owner.file) : null;
+  const tpl = owner?.file ? await templateFor2(owner.file) : null;
   const box = $maybe("#tpl-code");
   if (S.selection !== sel || !box) return;
   if (!tpl) {

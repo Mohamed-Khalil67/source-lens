@@ -1,6 +1,79 @@
 // src/shared/messages.ts
 var isRecord = (v) => typeof v === "object" && v !== null;
 
+// src/background/open.ts
+var EDITOR_NAME = { vscode: "VS Code", cursor: "Cursor", webstorm: "WebStorm" };
+var DEFAULT_IDE_PORT = 63342;
+function settingsFor(raw, origin) {
+  const r = typeof raw === "object" && raw !== null ? { ...raw } : {};
+  const roots = typeof r.roots === "object" && r.roots !== null ? { ...r.roots } : {};
+  const legacy = typeof r.root === "string" ? r.root : "";
+  const own = roots[origin];
+  const root = typeof own === "string" ? own : Object.keys(roots).length ? "" : legacy;
+  const editor = r.editor === "cursor" || r.editor === "webstorm" ? r.editor : "vscode";
+  const port = Number(r.idePort);
+  return { root, editor, idePort: Number.isInteger(port) && port > 0 ? port : DEFAULT_IDE_PORT };
+}
+function resolveInProject(file, root, editor) {
+  const f = file.replaceAll("\\", "/").replace(/^\.\//, "");
+  if (f.split("/").includes("..")) return { ok: false, reason: `Blocked: ${file} has .. in its path.` };
+  const r = root.replaceAll("\\", "/").replace(/\/+$/, "");
+  const absolute = /^([a-zA-Z]:\/|\/)/.test(f);
+  if (!r) {
+    if (editor === "webstorm" && !absolute) return { ok: true, path: f };
+    return { ok: false, reason: "Set the project folder in Source Lens settings to open files." };
+  }
+  const abs = absolute ? f : `${r}/${f}`;
+  if (!abs.startsWith(`${r}/`)) return { ok: false, reason: `Blocked: ${file} is outside the project folder.` };
+  return { ok: true, path: abs };
+}
+function ideUrl(editor, path, line, col) {
+  if (editor === "webstorm") return `webstorm://open?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
+  const encoded = path.split("/").map((seg) => /^[a-zA-Z]:$/.test(seg) ? seg : encodeURIComponent(seg)).join("/");
+  const slashed = encoded.startsWith("/") ? encoded : `/${encoded}`;
+  return `${editor === "cursor" ? "cursor" : "vscode"}://file${slashed}:${line}:${col}`;
+}
+async function webstormHttp(port, path, line, col) {
+  const root = `http://127.0.0.1:${port}/api/file`;
+  const urls = [
+    `${root}${path.startsWith("/") ? "" : "/"}${path}:${line}:${col}`,
+    `${root}?file=${encodeURIComponent(path)}&line=${line}&column=${col}`
+  ];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { method: "GET", cache: "no-store" });
+      if (res.ok) return true;
+    } catch {
+    }
+  }
+  return false;
+}
+function originOf(url) {
+  try {
+    return url ? new URL(url).origin : "";
+  } catch {
+    return "";
+  }
+}
+async function openInIde(tab, req) {
+  if (tab.id == null) return { ok: false, reason: "No tab to open the file from." };
+  const { settings } = await chrome.storage.local.get("settings");
+  const s = settingsFor(settings, originOf(tab.url));
+  const resolved = resolveInProject(req.file, s.root, s.editor);
+  if (!resolved.ok) return { ok: false, reason: resolved.reason };
+  const name = EDITOR_NAME[s.editor];
+  if (s.editor === "webstorm" && await webstormHttp(s.idePort, resolved.path, req.line, req.col)) {
+    return { ok: true, editor: name };
+  }
+  const url = ideUrl(s.editor, resolved.path, req.line, req.col);
+  try {
+    await chrome.tabs.update(tab.id, { url });
+  } catch {
+    return { ok: false, reason: `Chrome couldn't open ${name}. Is it installed, and is its URL handler registered?` };
+  }
+  return { ok: true, editor: name };
+}
+
 // src/background/index.ts
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((err) => console.error("Source Lens: setPanelBehavior failed", err));
 chrome.commands.onCommand.addListener(async (command) => {
@@ -12,11 +85,31 @@ chrome.commands.onCommand.addListener(async (command) => {
   } catch {
   }
 });
-chrome.runtime.onMessage.addListener((message, sender) => {
+function parseOpenRequest(m) {
+  const { file, line, col } = m;
+  if (typeof file !== "string" || !file) return null;
+  if (!Number.isInteger(line) || line < 1) return null;
+  if (!Number.isInteger(col) || col < 1) return null;
+  return { type: "open-in-ide", file, line, col };
+}
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || !isRecord(message)) return false;
+  if (message.type === "open-in-ide") {
+    const req = parseOpenRequest(message);
+    const tab = sender.tab;
+    if (!req || !tab) {
+      const bad = { ok: false, reason: "Bad open request." };
+      sendResponse(bad);
+      return false;
+    }
+    void openInIde(tab, req).then(sendResponse);
+    return true;
+  }
   const tabId = sender.tab?.id;
-  if (!isRecord(message) || message.type !== "badge" || tabId == null) return;
+  if (message.type !== "badge" || tabId == null) return false;
   const count = Number(message.errors) || 0;
   void chrome.action.setBadgeText({ tabId, text: count ? String(Math.min(count, 99)) : "" });
   void chrome.action.setBadgeBackgroundColor({ tabId, color: "#d93025" });
+  return false;
 });
 //# sourceMappingURL=background.js.map

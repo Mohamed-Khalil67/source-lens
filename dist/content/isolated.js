@@ -20,6 +20,101 @@
   }
   var PANEL_PORT = "source-lens-panel";
 
+  // src/shared/sourcemap.ts
+  var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  var B64_INDEX = new Map([...B64].map((c, i) => [c, i]));
+  var isRawMap = (v) => typeof v === "object" && v !== null && typeof Reflect.get(v, "mappings") === "string" && Array.isArray(Reflect.get(v, "sources"));
+  var cache = /* @__PURE__ */ new Map();
+  async function fetchJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    return res.json();
+  }
+  function loadMap(scriptUrl) {
+    const hit = cache.get(scriptUrl);
+    if (hit) return hit;
+    const p = (async () => {
+      try {
+        const js = await (await fetch(scriptUrl, { cache: "force-cache" })).text();
+        const at = js.lastIndexOf("sourceMappingURL=");
+        const ref = at >= 0 ? /sourceMappingURL=([^\s'"]+)/.exec(js.slice(at))?.[1] : void 0;
+        let raw;
+        if (!ref) raw = await fetchJson(`${scriptUrl}.map`);
+        else if (ref.startsWith("data:")) {
+          const b64 = ref.slice(ref.indexOf(",") + 1);
+          raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+        } else raw = await fetchJson(new URL(ref, scriptUrl));
+        return isRawMap(raw) ? { raw, lines: null } : null;
+      } catch {
+        return null;
+      }
+    })();
+    cache.set(scriptUrl, p);
+    return p;
+  }
+  function cleanSource(source, sourceRoot) {
+    let s = (sourceRoot ? sourceRoot.replace(/\/?$/, "/") : "") + source;
+    s = s.replace(/^webpack:\/\/\/?/, "").replace(/^[a-z-]+:\/\/\/?/, "").replace(/^\.\//, "");
+    return s.replace(/^(\.\.\/)+/, "");
+  }
+  var isLibrary = (file) => /node_modules|\/@angular\/|\/rxjs\/|zone\.js|\/vite\/deps\/|\/@fs\/|polyfills|webpack\/|\(webpack\)|vite\/dist/.test(file);
+  var sourceIndex = /* @__PURE__ */ new Map();
+  async function findSource(file, scriptUrls) {
+    const want = file.replace(/^\.?\//, "");
+    if (!want) return null;
+    const known = sourceIndex.get(want);
+    if (known != null) return known;
+    for (const url of scriptUrls) {
+      if (isLibrary(url)) continue;
+      const raw = (await loadMap(url))?.raw;
+      if (!raw?.sourcesContent) continue;
+      const contents = raw.sourcesContent;
+      raw.sources.forEach((s, i) => {
+        const text = contents[i];
+        if (s == null || text == null) return;
+        const clean = cleanSource(s, raw.sourceRoot);
+        if (!sourceIndex.has(clean)) sourceIndex.set(clean, text);
+      });
+      const found = sourceIndex.get(want);
+      if (found != null) return found;
+    }
+    for (const [k, v] of sourceIndex) if (k.endsWith(want) || want.endsWith(k)) return v;
+    return null;
+  }
+
+  // src/shared/template.ts
+  function findTemplateLine(text, desc) {
+    if (!text || !desc.tag) return null;
+    const lines = text.split("\n");
+    const tagRe = new RegExp(`<${desc.tag.replace(/-/g, "\\-")}(?=[\\s>/]|$)`, "i");
+    let best = null;
+    lines.forEach((l, i) => {
+      if (!tagRe.test(l)) return;
+      const chunk = lines.slice(i, i + 8).join(" ").split(/>(?![^"]*")/)[0] ?? "";
+      let score = 1;
+      if (desc.id && chunk.includes(`id="${desc.id}"`)) score += 6;
+      for (const c of desc.classes) if (new RegExp(`[\\s"'.]${c.replace(/[.*+?^${}()|[\]\\:/]/g, "\\$&")}(?=[\\s"'])`).test(chunk)) score += 2;
+      for (const a of desc.attrs) if (chunk.includes(a)) score += 1;
+      if (desc.text && lines.slice(i, i + 4).join(" ").includes(desc.text.slice(0, 20))) score += 3;
+      if (!best || score > best.score) best = { line: i + 1, score };
+    });
+    return best;
+  }
+  async function templateFor(tsFile, scripts) {
+    const htmlFile = tsFile.replace(/\.ts$/, ".html");
+    const html = await findSource(htmlFile, scripts);
+    if (html != null) return { file: htmlFile, text: html };
+    const ts = await findSource(tsFile, scripts);
+    if (ts == null || !/template\s*:\s*`/.test(ts)) return null;
+    return { file: tsFile, text: ts, inline: true };
+  }
+  async function templateLocation(ownerFile, scripts, desc) {
+    const tpl = await templateFor(ownerFile, scripts);
+    if (!tpl) return null;
+    const hit = findTemplateLine(tpl.text, desc);
+    return hit ? { file: tpl.file, line: hit.line, score: hit.score } : null;
+  }
+
   // src/content/css-inspect.ts
   function splitTopLevel(sel, sep = ",") {
     const parts = [];
@@ -568,6 +663,48 @@
     els.label.innerHTML = (info?.name ? `<b>${escapeHtml(info.name)}</b> <span class="dim">\u203A</span> ` : "") + `<span class="tag">${escapeHtml(tag)}</span> <span class="dim">${Math.round(r.width)}\xD7${Math.round(r.height)}</span>`;
     els.label.hidden = false;
   }
+  var TOAST_CSS = `
+  :host { all: initial; }
+  .toast {
+    position: fixed; inset-block-end: 18px; inset-inline-start: 50%; translate: -50% 0;
+    max-inline-size: min(560px, 90vw); box-sizing: border-box;
+    font: 500 12px/1.4 ui-sans-serif, system-ui, sans-serif; color: #fff; background: #202124;
+    padding: 8px 14px; border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / .3);
+    border-inline-start: 4px solid #5bd19a; overflow-wrap: anywhere; pointer-events: none;
+  }
+  .toast[data-tone="warn"] { border-color: #f2b44c; }
+  .toast[data-tone="bad"] { border-color: #f28b82; }
+`;
+  var toastHost = null;
+  var toastEl = null;
+  var toastTimer = 0;
+  function toast(text, tone = "ok") {
+    if (!toastHost?.isConnected || !toastEl) {
+      toastHost = document.createElement("div");
+      toastHost.setAttribute("data-felens-ui", "");
+      toastHost.setAttribute("popover", "manual");
+      toastHost.style.cssText = "all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;pointer-events:none;z-index:2147483647;";
+      const root = toastHost.attachShadow({ mode: "closed" });
+      root.innerHTML = `<style>${TOAST_CSS}</style><div class="toast" role="status"></div>`;
+      toastEl = root.querySelector(".toast");
+      document.documentElement.append(toastHost);
+    }
+    if (!toastEl) return;
+    toastEl.textContent = text;
+    toastEl.dataset.tone = tone;
+    try {
+      if (toastHost.matches(":popover-open")) toastHost.hidePopover();
+      toastHost.showPopover();
+    } catch {
+    }
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      try {
+        toastHost?.hidePopover();
+      } catch {
+      }
+    }, 4e3);
+  }
   var isOurs = (el) => !!el && (el === host || !!el.closest("[data-felens-ui]"));
   function hitTest(x, y) {
     let el = document.elementFromPoint(x, y);
@@ -819,6 +956,14 @@
         }
       }
     });
+    function pageScriptUrls() {
+      const urls = /* @__PURE__ */ new Set();
+      for (const s of document.scripts) if (s.src) urls.add(s.src);
+      for (const e of performance.getEntriesByType("resource")) {
+        if (/\.m?js(\?|$)/.test(e.name) && e.name.startsWith(location.origin)) urls.add(e.name);
+      }
+      return [...urls].filter((u) => u.startsWith(location.origin));
+    }
     const pathToEl = (path) => {
       let n = document.documentElement;
       for (const i of path) {
@@ -865,18 +1010,21 @@
     function domChildrenOf(el, path) {
       return [...el.children].slice(0, MAX_CHILDREN).map((c, i) => domNode(c, [...path, i]));
     }
+    function elementDesc(el) {
+      const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
+      const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? "";
+      return { tag: el.localName, id: el.id, classes: [...el.classList].filter((c) => !c.startsWith("ng-")), attrs, text: ownText };
+    }
     function inspect(el) {
       const fw = rpc("inspect", el) ?? { chain: [] };
       const r = el.getBoundingClientRect();
-      const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
-      const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? "";
       const path = elToPath(el);
       const navigable = pathToEl(path) === el;
       const siblings = el.parentElement ? [...el.parentElement.children] : [el];
       const sel = {
         element: fw.element ?? el.localName,
         elementIsHost: !!fw.elementIsHost,
-        desc: { tag: el.localName, id: el.id, classes: [...el.classList].filter((c) => !c.startsWith("ng-")), attrs, text: ownText },
+        desc: elementDesc(el),
         domPath: navigable ? domPathOf(path) : [],
         domChildren: navigable ? domChildrenOf(el, path) : [],
         siblingIndex: siblings.indexOf(el),
@@ -894,6 +1042,38 @@
       return sel;
     }
     setHoverInfo((el) => rpc("hover", el));
+    function noSourceReason(fw, tag) {
+      if (fw.error) return `Couldn't read component info: ${fw.error}`;
+      const angular = (fw.framework ?? state.framework)?.name === "Angular";
+      if (angular && !(fw.framework ?? state.framework)?.dev) return "This page has no Angular debug info. Run a development build (ng serve).";
+      return `<${tag}> isn't inside an Angular component.`;
+    }
+    async function jumpTo(el) {
+      const fw = rpc("inspect", el) ?? { chain: [] };
+      const owner = fw.elementIsHost ? fw.chain[1] : fw.chain[0];
+      const desc = elementDesc(el);
+      if (!owner?.file) {
+        toast(noSourceReason(fw, desc.tag), "warn");
+        return;
+      }
+      const loc = await templateLocation(owner.file, pageScriptUrls(), desc);
+      const exact = !!loc && loc.score >= 3;
+      const file = exact ? loc.file : owner.file;
+      const line = exact ? loc.line : owner.line ?? 1;
+      const req = { type: "open-in-ide", file, line, col: 1 };
+      const res = await chrome.runtime.sendMessage(req).catch(() => null);
+      if (!res) {
+        toast("Source Lens could not reach the extension. Reload the page and try again.", "bad");
+        return;
+      }
+      if (!res.ok) {
+        toast(res.reason, "bad");
+        return;
+      }
+      if (exact) toast(`Opened ${file}:${line} in ${res.editor}`, "ok");
+      else if (loc) toast(`Matched <${desc.tag}> only by tag, so this is the component class. Opened ${file}:${line} in ${res.editor}`, "warn");
+      else toast(`Template line for <${desc.tag}> not found. Opened the component class ${file}:${line} in ${res.editor}`, "warn");
+    }
     function pick() {
       start((el) => toPanel({ evt: "selection", payload: inspect(el) }));
       toPanel({ evt: "picker", payload: { active: true } });
@@ -914,15 +1094,9 @@
           reply(snap);
           return false;
         }
-        case "scripts": {
-          const urls = /* @__PURE__ */ new Set();
-          for (const s of document.scripts) if (s.src) urls.add(s.src);
-          for (const e of performance.getEntriesByType("resource")) {
-            if (/\.m?js(\?|$)/.test(e.name) && e.name.startsWith(location.origin)) urls.add(e.name);
-          }
-          reply([...urls].filter((u) => u.startsWith(location.origin)));
+        case "scripts":
+          reply(pageScriptUrls());
           return false;
-        }
         case "picker:toggle":
         case "picker:start":
           if (isPicking() && msg.type === "picker:toggle") {
@@ -982,16 +1156,15 @@
       }
     }
     let panels = 0;
+    setAltPick((el) => {
+      void jumpTo(el);
+      if (panels > 0) toPanel({ evt: "selection", payload: inspect(el) });
+    });
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== PANEL_PORT || port.sender?.id !== chrome.runtime.id) return;
       panels++;
-      setAltPick((el) => toPanel({ evt: "selection", payload: inspect(el) }));
       port.onDisconnect.addListener(() => {
-        panels--;
-        if (panels <= 0) {
-          panels = 0;
-          setAltPick(null);
-        }
+        panels = Math.max(0, panels - 1);
       });
     });
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

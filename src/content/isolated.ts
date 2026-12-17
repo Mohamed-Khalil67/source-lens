@@ -6,7 +6,9 @@ import {
   type BadgeMsg, type DomNode, type ErrPayload, type ErrorEntry, type EvalResult, type FrameworkInfo, type InspectResult,
   type HoverInfo, type LogMsg, type NetEntry, type PanelEvent, type PanelRequest, type ResponseOf,
   type RuntimeEvent, type Selection, type Snapshot, type PageRequest,
+  type ElementDesc, type OpenInIdeRequest, type OpenInIdeResult,
 } from '../shared/messages';
+import { templateLocation } from '../shared/template';
 import { analyze } from './css-inspect';
 import * as picker from './picker';
 
@@ -140,6 +142,16 @@ declare global { interface Window { __feLensBridge?: boolean } }
     }
   });
 
+  // Same-origin scripts loaded so far (main bundle + lazy route chunks).
+  function pageScriptUrls(): string[] {
+    const urls = new Set<string>();
+    for (const s of document.scripts) if (s.src) urls.add(s.src);
+    for (const e of performance.getEntriesByType('resource')) {
+      if (/\.m?js(\?|$)/.test(e.name) && e.name.startsWith(location.origin)) urls.add(e.name);
+    }
+    return [...urls].filter((u) => u.startsWith(location.origin));
+  }
+
   const pathToEl = (path: number[]): Element | null => {
     let n: Element | null | undefined = document.documentElement;
     for (const i of path) { n = n?.children[i]; if (!n) return null; }
@@ -190,13 +202,17 @@ declare global { interface Window { __feLensBridge?: boolean } }
     return [...el.children].slice(0, MAX_CHILDREN).map((c, i) => domNode(c, [...path, i]));
   }
 
+  // Enough detail to find the element's line in its template.
+  function elementDesc(el: Element): ElementDesc {
+    const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
+    const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? '';
+    return { tag: el.localName, id: el.id, classes: [...el.classList].filter((c) => !c.startsWith('ng-')), attrs, text: ownText };
+  }
+
   function inspect(el: Element): Selection {
     // The page hook answers with an InspectResult (our own code on the other side).
     const fw = (rpc('inspect', el) as InspectResult | null) ?? { chain: [] };
     const r = el.getBoundingClientRect();
-    // Enough detail to find the element's line in its template.
-    const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
-    const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? '';
     const path = elToPath(el);
     // A path only means something if it leads back to this element. Inside a
     // shadow root it doesn't (parentElement stops at the boundary), and
@@ -206,7 +222,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
     const sel: Selection = {
       element: fw.element ?? el.localName,
       elementIsHost: !!fw.elementIsHost,
-      desc: { tag: el.localName, id: el.id, classes: [...el.classList].filter((c) => !c.startsWith('ng-')), attrs, text: ownText },
+      desc: elementDesc(el),
       domPath: navigable ? domPathOf(path) : [],
       domChildren: navigable ? domChildrenOf(el, path) : [],
       siblingIndex: siblings.indexOf(el),
@@ -225,6 +241,35 @@ declare global { interface Window { __feLensBridge?: boolean } }
   }
 
   picker.setHoverInfo((el) => rpc('hover', el) as HoverInfo | null);
+
+  // Why an element has no source line, in words the user can act on.
+  function noSourceReason(fw: InspectResult, tag: string): string {
+    if (fw.error) return `Couldn't read component info: ${fw.error}`;
+    const angular = (fw.framework ?? state.framework)?.name === 'Angular';
+    if (angular && !(fw.framework ?? state.framework)?.dev) return 'This page has no Angular debug info. Run a development build (ng serve).';
+    return `<${tag}> isn't inside an Angular component.`;
+  }
+
+  // Alt+click: open the element's template line in the IDE, from the page itself.
+  // A line that only matched by tag is a guess (INV-3): then the component's
+  // class is opened instead, and the toast says so.
+  async function jumpTo(el: Element): Promise<void> {
+    const fw = (rpc('inspect', el) as InspectResult | null) ?? { chain: [] };
+    const owner = fw.elementIsHost ? fw.chain[1] : fw.chain[0];
+    const desc = elementDesc(el);
+    if (!owner?.file) { picker.toast(noSourceReason(fw, desc.tag), 'warn'); return; }
+    const loc = await templateLocation(owner.file, pageScriptUrls(), desc);
+    const exact = !!loc && loc.score >= 3;
+    const file = exact ? loc.file : owner.file;
+    const line = exact ? loc.line : owner.line ?? 1;
+    const req: OpenInIdeRequest = { type: 'open-in-ide', file, line, col: 1 };
+    const res = (await chrome.runtime.sendMessage(req).catch(() => null)) as OpenInIdeResult | null;
+    if (!res) { picker.toast('Source Lens could not reach the extension. Reload the page and try again.', 'bad'); return; }
+    if (!res.ok) { picker.toast(res.reason, 'bad'); return; }
+    if (exact) picker.toast(`Opened ${file}:${line} in ${res.editor}`, 'ok');
+    else if (loc) picker.toast(`Matched <${desc.tag}> only by tag, so this is the component class. Opened ${file}:${line} in ${res.editor}`, 'warn');
+    else picker.toast(`Template line for <${desc.tag}> not found. Opened the component class ${file}:${line} in ${res.editor}`, 'warn');
+  }
 
   function pick(): void {
     picker.start((el) => toPanel({ evt: 'selection', payload: inspect(el) }));
@@ -248,16 +293,9 @@ declare global { interface Window { __feLensBridge?: boolean } }
         reply(snap);
         return false;
       }
-      case 'scripts': {
-        // Same-origin scripts loaded so far (main bundle + lazy route chunks).
-        const urls = new Set<string>();
-        for (const s of document.scripts) if (s.src) urls.add(s.src);
-        for (const e of performance.getEntriesByType('resource')) {
-          if (/\.m?js(\?|$)/.test(e.name) && e.name.startsWith(location.origin)) urls.add(e.name);
-        }
-        reply([...urls].filter((u) => u.startsWith(location.origin)));
+      case 'scripts':
+        reply(pageScriptUrls());
         return false;
-      }
       case 'picker:toggle':
       case 'picker:start':
         if (picker.isPicking() && msg.type === 'picker:toggle') {
@@ -311,16 +349,17 @@ declare global { interface Window { __feLensBridge?: boolean } }
     }
   }
 
-  // Alt+click picking, while at least one side panel is connected to this tab.
+  // Alt+click jumps to the element's source line in the IDE. It works with the
+  // side panel closed; an open panel also shows the element.
   let panels = 0;
+  picker.setAltPick((el) => {
+    void jumpTo(el);
+    if (panels > 0) toPanel({ evt: 'selection', payload: inspect(el) });
+  });
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== PANEL_PORT || port.sender?.id !== chrome.runtime.id) return;
     panels++;
-    picker.setAltPick((el) => toPanel({ evt: 'selection', payload: inspect(el) }));
-    port.onDisconnect.addListener(() => {
-      panels--;
-      if (panels <= 0) { panels = 0; picker.setAltPick(null); }
-    });
+    port.onDisconnect.addListener(() => { panels = Math.max(0, panels - 1); });
   });
 
   chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
