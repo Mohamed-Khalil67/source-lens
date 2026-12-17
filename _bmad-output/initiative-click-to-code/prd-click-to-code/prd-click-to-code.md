@@ -26,6 +26,9 @@ updated: "2026-12-17"
 
 ## Problem and users
 
+> **North star (decided 2026-12-17):** select something on the UI → land on that code, in the project you are working on, in your IDE. Every epic and screen is ranked by how much it serves this one action. Console, Network, Requests and Problems are secondary.
+
+
 Readers: you, and the coding agents that will build the epics. Inputs: the existing extension "Angular Lens" v0.6.0 (`README.md`, `src/`), and the architecture review in [`../arch-spine-click-to-code/arch-spine-click-to-code.md`](../arch-spine-click-to-code/arch-spine-click-to-code.md).
 
 **Problem.** A front-end developer sees something on the page (a wrong label, a broken layout, an error, a failed call) and must find the code that made it. Today they search the repo for a text string or a CSS class, guess the component, then search inside it. On a large Angular app this takes minutes for each element, and new team members take longest because they do not know the folder layout.
@@ -84,7 +87,7 @@ All bands are **(proposal)**. Counter-metric: OKR-1 must not be raised by hiding
 |---|---|---|---|
 | Console, Network, Requests, Inspect tabs; localhost-only default | Open-in-editor becomes one shared service; settings auto-filled | Direct jump without panel; adapter boundary; tests; CI | Plain clicks reach the page; page data is treated as untrusted |
 
-**Scope note (proposal).** Six epics is a lot for one developer. The first release can be E01 + E02 + the test part of E05. E03, E04 and E06 can wait.
+**First release (decided 2026-12-17, from the north star).** E01 + E02 + the unit and e2e tests of E05: select an element, land on the right line in your own project, with no setup. E03 extends the same action to more targets and comes next. E04 (errors, requests) and E06 (React, Vue) wait; they do not serve select → code on an Angular app.
 
 ## Invariants
 
@@ -164,7 +167,7 @@ CAP-8. Fixture Angular apps (oldest and newest supported version, application bu
 ### E06: Framework adapters
 CAP-1, CAP-9. Moves all Angular-specific code behind one adapter interface, then adds React (fiber `_debugSource` / `_debugOwner`, or a build plugin) and Vue (`__file` on components). Check: the same e2e suite passes on a React and a Vue fixture. Moves OKR-1. Needs E05.
 
-**First epic: E01** — it is the user-visible core and most of its parts exist. Least certain: **E06**, because React 19 removed `_debugSource`, so React may need a build plugin (see OQ-2).
+**First epic: E01** — it is the north star itself. Alt+click opens the IDE directly (UX-OQ-1 decided), with no panel step. Least certain: **E06**, because React 19 removed `_debugSource`, so React may need a build plugin (see OQ-2).
 
 ## Deferred decisions and risks
 

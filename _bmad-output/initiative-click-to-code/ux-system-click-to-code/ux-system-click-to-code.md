@@ -31,7 +31,7 @@ updated: "2026-12-17"
 - **Themes:** light and dark through `light-dark()`, following the OS.
 - **Accessibility:** WCAG 2.2 AA (proposal) — it is a developer tool, used all day, with keyboard.
 
-**The one idea:** the product is "element → line in my IDE". Every screen puts that jump first; debugging tools (Console, Network, Requests) are second.
+**The one idea (decided 2026-12-17):** select something on the UI → be redirected to that code, in the project you are working on, in your IDE. The jump happens on the page, from one Alt+click, without opening the panel. The panel is for when the jump needs help (approximate line, setup, choosing another target). Console, Network, Requests and Problems are second.
 
 ## What is wrong with the current UI
 
@@ -82,6 +82,6 @@ See [`EXPERIENCE.md#key-flows`](EXPERIENCE.md#key-flows): UJ-1 jump from the pag
 
 | ID | Question | Owner | Revisit when |
 |---|---|---|---|
-| UX-OQ-1 | Should Alt+click jump straight to the IDE (proposal) or first show the element in the panel? | You | E01 start |
+| UX-OQ-1 | Decided 2026-12-17: Alt+click jumps straight to the IDE; the panel only follows along | You | Done |
 | UX-OQ-2 | Requests under **More**, or removed from this product (PRD OQ-6)? | You | E06 |
 | UX-OQ-3 | Keep the current indigo accent, or a new brand color for Source Lens? | You | Before Web Store listing |

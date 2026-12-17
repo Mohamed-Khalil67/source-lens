@@ -71,4 +71,5 @@ Angular developers open the right source line from the page in one action, at le
 
 - Decision (2026-12-17): product and repo are named Source Lens (OQ-1).
 - Open question: optional build plugin for exact positions (OQ-2); owner: architect, at E01 review.
-- Assumption: first release is E01 + E02 + unit tests of E05.
+- Decision (2026-12-17): north star is select on the UI → that code in the user's IDE; Alt+click jumps directly (UX-OQ-1).
+- Decision (2026-12-17): first release is E01 + E02 + the tests of E05; E04 and E06 wait.

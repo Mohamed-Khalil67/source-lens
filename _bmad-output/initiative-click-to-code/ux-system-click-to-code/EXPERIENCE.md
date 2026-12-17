@@ -8,6 +8,8 @@ updated: "2026-12-17"
 
 ## Information architecture
 
+**Primary path:** Alt+click on the page → the IDE opens at that line in the user's project. It works with the panel closed. Every other surface supports this path or is secondary.
+
 **Surfaces**
 
 | Surface | Purpose | Epic |
@@ -55,7 +57,7 @@ updated: "2026-12-17"
 |---|---|---|
 | Pick mode | **Pick** button | `Alt+Shift+X` |
 | Pick without mode | Alt+click on page | — |
-| Jump straight to IDE | Alt+click (proposal, UX-OQ-1) | `Enter` on Source card |
+| Jump straight to IDE | Alt+click, or a click in pick mode (decided: direct, no panel step) | `Enter` on Source card |
 | Walk tree | Breadcrumb / hierarchy rows | `↑` parent, `↓` child, `← →` siblings |
 | Switch tab | Tab | `1`–`4`, `Ctrl+Tab` |
 | Cancel pick | — | `Esc` |
