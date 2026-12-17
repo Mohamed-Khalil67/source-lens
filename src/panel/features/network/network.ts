@@ -320,7 +320,7 @@ function emptyText(): string {
   const fw = S.framework;
   const mode = fw?.render ?? 'csr';
   if (mode === 'csr' || !fw?.name) {
-    return 'No calls captured yet. Angular Lens records from the moment the page starts, so reload the app if you opened the panel later. Calls show up here with the line of code that made each one.';
+    return 'No calls captured yet. Source Lens records from the moment the page starts, so reload the app if you opened the panel later. Calls show up here with the line of code that made each one.';
   }
   const what = mode === 'ssg' ? 'prerendered on the server (SSG)' : mode === 'ssr' ? 'rendered on the server (SSR)' : 'rendered on the server';
   return `<b>Nothing to capture: this page was ${what}.</b>

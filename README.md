@@ -1,4 +1,4 @@
-# Angular Lens
+# Source Lens
 
 A Chrome side-panel extension for debugging Angular apps:
 
@@ -15,12 +15,12 @@ The header shows a health strip (errors, failed API calls, layout issues) that j
 
 1. Use the built `dist/` folder as it is (it is committed), or rebuild it with `npm install` then `npm run build`.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the `dist/` folder.
-3. Open your app (`ng serve` → `http://localhost:4200`), then click the Angular Lens icon to open the side panel.
+3. Open your app (`ng serve` → `http://localhost:4200`), then click the Source Lens icon to open the side panel.
 4. In ⚙ settings, set **Project folder** (the folder that contains `src/`) so file links open in VS Code, Cursor or WebStorm. For WebStorm, links go to its built-in server (port **63342** by default), which needs **Allow unsigned requests** in *Settings › Build, Execution, Deployment › Debugger*. **Test editor link** says whether it answers.
 
 While you work on the extension, `npm run watch` rebuilds on every change. Reload it at `chrome://extensions` afterwards.
 
-Angular Lens runs on `localhost`, `127.0.0.1`, `*.localhost` and `*.test` by default. On any other site, the panel offers **Turn on for this site**.
+Source Lens runs on `localhost`, `127.0.0.1`, `*.localhost` and `*.test` by default. On any other site, the panel offers **Turn on for this site**.
 
 **Shortcuts:**
 - **Alt+Shift+X** starts the picker.

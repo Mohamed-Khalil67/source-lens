@@ -18,7 +18,7 @@
     if (!isRecord(m) || typeof m.type !== "string" || !PAGE_EVENTS.has(m.type) || !isRecord(m.payload)) return null;
     return m;
   }
-  var PANEL_PORT = "angular-lens-panel";
+  var PANEL_PORT = "source-lens-panel";
 
   // src/content/css-inspect.ts
   function splitTopLevel(sel, sep = ",") {

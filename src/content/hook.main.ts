@@ -1,4 +1,4 @@
-// Angular Lens: page (MAIN world) hook. Runs at document_start, before the app.
+// Source Lens: page (MAIN world) hook. Runs at document_start, before the app.
 // Captures fetch/XHR calls, errors and console output, runs Console code, and
 // answers "which component rendered this element?" through Angular's `ng` debug API.
 // Everything is wrapped so a bug here can never break the page.
@@ -429,7 +429,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   function emitLog(level: LogLevel, args: unknown[]): void {
     const t = Date.now();
     if (t - logWindow > 1000) {
-      if (logDropped) emit({ type: 'log', payload: { id: nextId(), level: 'warn', args: [{ t: 'str', v: `Angular Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: '' } });
+      if (logDropped) emit({ type: 'log', payload: { id: nextId(), level: 'warn', args: [{ t: 'str', v: `Source Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: '' } });
       logWindow = t; logCount = 0; logDropped = 0;
     }
     if (++logCount > 300) { logDropped++; return; }

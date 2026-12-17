@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Angular Lens</title>
+  <title>Source Lens</title>
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <img src="../icons/icon-32.png" width="20" height="20" alt="">
-      <span>Angular Lens</span>
+      <span>Source Lens</span>
     </div>
     <div class="fw" id="fw" aria-live="polite"></div>
     <button type="button" class="btn primary" id="pick" aria-pressed="false" title="Pick an element (Alt+Shift+X), or Alt+click on the page">
@@ -57,7 +57,7 @@
   </div>
 
   <div class="tabs">
-    <div class="tablist" focusgroup="tablist nomemory" aria-label="Angular Lens views">
+    <div class="tablist" focusgroup="tablist nomemory" aria-label="Source Lens views">
       <button type="button" role="tab" id="tab-console" aria-selected="true" focusgroupstart>Console <span class="count" id="con-count"></span> <span class="count bad" id="con-err"></span></button>
       <button type="button" role="tab" id="tab-network">Network <span class="count" id="net-count"></span> <span class="count bad" id="net-fail"></span></button>
       <button type="button" role="tab" id="tab-inspect">Inspect</button>
@@ -111,7 +111,7 @@
             <table class="net-table api" id="net-table" aria-label="API calls, newest first">
               <tbody id="net-rows"></tbody>
             </table>
-            <p class="empty" id="net-empty">No calls captured yet. Angular Lens records from the moment the page starts, so reload the app if you opened the panel later. Calls show up here with the line of code that made each one.</p>
+            <p class="empty" id="net-empty">No calls captured yet. Source Lens records from the moment the page starts, so reload the app if you opened the panel later. Calls show up here with the line of code that made each one.</p>
             <p class="empty" id="net-nomatch" hidden>Nothing matches these filters.</p>
           </div>
           <div id="net-detail" class="net-detail" hidden></div>

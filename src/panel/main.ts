@@ -1,4 +1,4 @@
-// Angular Lens side panel shell: tabs, settings, connection to the inspected
+// Source Lens side panel shell: tabs, settings, connection to the inspected
 // tab, live events and the health strip. Feature logic lives in features/.
 import { PANEL_PORT, type RuntimeEvent } from '../shared/messages';
 import { clearSourceCache } from '../shared/sourcemap';
@@ -17,7 +17,7 @@ import * as requests from './features/requests/requests';
 // How the page was rendered decides what the Network tab can see at all.
 const RENDER_BADGE: Record<string, { label: string; title: string }> = {
   csr: { label: 'CSR', title: 'Rendered in the browser: every API call happens here and is captured.' },
-  ssr: { label: 'SSR', title: 'Server-side rendered: the first API calls happen on the server. Angular Lens lists what the server put in the transfer cache.' },
+  ssr: { label: 'SSR', title: 'Server-side rendered: the first API calls happen on the server. Source Lens lists what the server put in the transfer cache.' },
   ssg: { label: 'SSG', title: 'Prerendered at build time: the data was fetched before the browser was involved.' },
   server: { label: 'server-rendered', title: 'The HTML was rendered on the server.' },
 };
@@ -191,11 +191,11 @@ async function showOffline(): Promise<void> {
   const origin = siteOrigin(S.tabUrl);
   const granted = origin ? await chrome.permissions.contains({ origins: [origin] }) : false;
   if (!origin) {
-    box.innerHTML = '<h2>Open your app to start</h2><p>Angular Lens works on your Angular app, for example <code>http://localhost:4200</code>.</p>';
+    box.innerHTML = '<h2>Open your app to start</h2><p>Source Lens works on your Angular app, for example <code>http://localhost:4200</code>.</p>';
   } else if (granted) {
-    box.innerHTML = '<h2>Reload the page to connect</h2><p>Angular Lens starts with the page, so it can record API calls and errors from the first moment.</p><button type="button" class="btn primary" data-act="reload">Reload page</button>';
+    box.innerHTML = '<h2>Reload the page to connect</h2><p>Source Lens starts with the page, so it can record API calls and errors from the first moment.</p><button type="button" class="btn primary" data-act="reload">Reload page</button>';
   } else {
-    box.innerHTML = `<h2>Angular Lens is off for this site</h2><p>It runs on localhost by default. Turn it on for <code>${esc(new URL(S.tabUrl).hostname)}</code> to inspect it too.</p><button type="button" class="btn primary" data-act="enable">Turn on for this site</button>`;
+    box.innerHTML = `<h2>Source Lens is off for this site</h2><p>It runs on localhost by default. Turn it on for <code>${esc(new URL(S.tabUrl).hostname)}</code> to inspect it too.</p><button type="button" class="btn primary" data-act="enable">Turn on for this site</button>`;
   }
   box.hidden = false;
 }

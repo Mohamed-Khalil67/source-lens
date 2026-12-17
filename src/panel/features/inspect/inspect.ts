@@ -35,7 +35,7 @@ function waitingHtml(): string {
   if (rootState === 'failed') {
     return `<div class="start">
       <h2>Not connected to the page</h2>
-      <p>Angular Lens starts with the page. Reload your app, or press <strong>Pick</strong> and click an element.</p>
+      <p>Source Lens starts with the page. Reload your app, or press <strong>Pick</strong> and click an element.</p>
       <button type="button" class="btn primary" data-act="pick">Pick an element</button>
     </div>`;
   }

@@ -1,10 +1,10 @@
-// Angular Lens service worker. Stateless on purpose: Chrome can stop it at any
+// Source Lens service worker. Stateless on purpose: Chrome can stop it at any
 // time, so per-page data lives in the content script and settings in chrome.storage.
 import { isRecord } from '../shared/messages';
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
-  .catch((err: unknown) => console.error('Angular Lens: setPanelBehavior failed', err));
+  .catch((err: unknown) => console.error('Source Lens: setPanelBehavior failed', err));
 
 // Keyboard shortcut → start the picker in the active tab.
 chrome.commands.onCommand.addListener(async (command) => {

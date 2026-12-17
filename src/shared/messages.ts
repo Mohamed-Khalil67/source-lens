@@ -256,5 +256,5 @@ export interface PanelRpc {
 export type PanelRequest = PanelRpc[keyof PanelRpc]['req'];
 // The panel keeps a port open to the content script while it is open; Alt+click
 // picking is active only then.
-export const PANEL_PORT = 'angular-lens-panel';
+export const PANEL_PORT = 'source-lens-panel';
 export type ResponseOf<T extends PanelRequest> = PanelRpc[T['type']]['res'];

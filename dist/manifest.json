@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Angular Lens",
-  "short_name": "Angular Lens",
+  "name": "Source Lens",
+  "short_name": "Source Lens",
   "description": "Inspect Angular components, templates, styles, network calls and console, and test HTTP requests with generated TypeScript interfaces.",
   "version": "0.6.0",
   "minimum_chrome_version": "125",
@@ -12,7 +12,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Open Angular Lens",
+    "default_title": "Open Source Lens",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"

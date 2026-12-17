@@ -406,7 +406,7 @@
     function emitLog(level, args) {
       const t = Date.now();
       if (t - logWindow > 1e3) {
-        if (logDropped) emit({ type: "log", payload: { id: nextId(), level: "warn", args: [{ t: "str", v: `Angular Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: "" } });
+        if (logDropped) emit({ type: "log", payload: { id: nextId(), level: "warn", args: [{ t: "str", v: `Source Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: "" } });
         logWindow = t;
         logCount = 0;
         logDropped = 0;
