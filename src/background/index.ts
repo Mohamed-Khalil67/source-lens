@@ -20,11 +20,20 @@ chrome.commands.onCommand.addListener(async (command) => {
 });
 
 function parseOpenRequest(m: Record<string, unknown>): OpenInIdeRequest | null {
-  const { file, line, col } = m;
+  const { file, line, col, tabId } = m;
   if (typeof file !== 'string' || !file) return null;
   if (!Number.isInteger(line) || (line as number) < 1) return null;
   if (!Number.isInteger(col) || (col as number) < 1) return null;
-  return { type: 'open-in-ide', file, line: line as number, col: col as number };
+  if (tabId !== undefined && !Number.isInteger(tabId)) return null;
+  return { type: 'open-in-ide', file, line: line as number, col: col as number, tabId: tabId as number | undefined };
+}
+
+// The tab a request is about: the content script's own tab, or the tab the
+// side panel names.
+async function tabFor(sender: chrome.runtime.MessageSender, req: OpenInIdeRequest): Promise<chrome.tabs.Tab | null> {
+  if (sender.tab) return sender.tab;
+  if (req.tabId == null) return null;
+  return chrome.tabs.get(req.tabId).catch(() => null);
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
@@ -33,13 +42,12 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 
   if (message.type === 'open-in-ide') {
     const req = parseOpenRequest(message);
-    const tab = sender.tab;
-    if (!req || !tab) {
+    if (!req) {
       const bad: OpenInIdeResult = { ok: false, reason: 'Bad open request.' };
       sendResponse(bad);
       return false;
     }
-    void openInIde(tab, req).then(sendResponse);
+    void tabFor(sender, req).then((tab) => (tab ? openInIde(tab, req) : { ok: false, reason: 'No tab to open the file from.' } as OpenInIdeResult)).then(sendResponse);
     return true; // answer after the async open
   }
 

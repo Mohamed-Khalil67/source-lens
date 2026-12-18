@@ -1,5 +1,6 @@
 // Links that open a source file in the user's editor.
 import { $, closest, esc } from './dom';
+import type { OpenInIdeRequest, OpenInIdeResult } from '../../shared/messages';
 import { S } from './state';
 
 export const DEFAULT_IDE_PORT = 63342;
@@ -60,31 +61,16 @@ function needsRoot(): void {
   $('#saved').textContent = 'Set your project folder to open files.';
 }
 
+// The service worker opens the file: it checks the path against the project
+// folder and handles WebStorm's local server (architecture AD-5).
 export async function openInEditor(file: string, line: number, col: number): Promise<void> {
-  const path = absPath(file);
-  if (!path) {
-    // WebStorm resolves a path relative to the project it has open, so no folder is needed.
-    if (S.settings.editor === 'webstorm' && await openViaIde(file.replace(/^\.?\//, ''), line, col)) return;
-    needsRoot();
-    return;
-  }
-  if (S.settings.editor === 'webstorm' && await openViaIde(path, line, col)) return;
-  const url = editorUrl(file, line, col);
-  if (!url) { needsRoot(); return; }
-  if (S.settings.editor === 'webstorm') {
-    openSettings();
-    $('#ide-status').textContent = `No answer from WebStorm on port ${S.settings.idePort || DEFAULT_IDE_PORT}. Trying webstorm:// instead.`;
-  }
-  // An external-protocol URL is handed to the OS without navigating the tab.
-  // Chrome rejects the call when no application is registered for the scheme:
-  // say so rather than failing silently.
   if (S.tabId == null) return;
-  try {
-    await chrome.tabs.update(S.tabId, { url });
-  } catch {
-    openSettings();
-    $('#ide-status').textContent = `Chrome couldn't hand ${url.split(':')[0]}:// to ${S.settings.editor}. Is the editor installed, and its URL handler registered?`;
-  }
+  const req: OpenInIdeRequest = { type: 'open-in-ide', file, line, col, tabId: S.tabId };
+  const res = (await chrome.runtime.sendMessage(req).catch(() => null)) as OpenInIdeResult | null;
+  if (res?.ok) return;
+  if (res && /project folder/.test(res.reason)) { needsRoot(); return; }
+  openSettings();
+  $('#ide-status').textContent = res?.reason ?? 'Source Lens could not reach the extension. Reload the page and try again.';
 }
 
 document.addEventListener('click', (e) => {

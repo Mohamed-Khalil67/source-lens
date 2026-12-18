@@ -363,10 +363,64 @@ export function setAltPick(cb: ((el: Element) => void) | null): void {
   if (cb && !was) {
     addEventListener('click', altClick, true);
     for (const t of ALT_BLOCKED) addEventListener(t, altSwallow, true);
+    addEventListener('keydown', altKey, true);
+    addEventListener('keyup', altKey, true);
+    addEventListener('blur', altRelease);
   } else if (!cb && was) {
     removeEventListener('click', altClick, true);
     for (const t of ALT_BLOCKED) removeEventListener(t, altSwallow, true);
+    removeEventListener('keydown', altKey, true);
+    removeEventListener('keyup', altKey, true);
+    removeEventListener('blur', altRelease);
+    altRelease();
   }
+}
+
+// ───────────── Alt held: label what a click would open ─────────────
+// While Alt is held, the element under the pointer is outlined with the text
+// the labeler returns for it (e.g. "product-card.component.html:18"). Nothing
+// opens until the click.
+let altLabeler: ((el: Element) => Promise<string | null>) | null = null;
+let altHeld = false;
+let altTarget: Element | null = null;
+let altSeq = 0;
+export function setAltLabeler(fn: ((el: Element) => Promise<string | null>) | null): void { altLabeler = fn; }
+
+function altMove(e: PointerEvent): void {
+  if (!altHeld || picking || !altLabeler) return;
+  const el = hitTest(e.clientX, e.clientY);
+  if (!el || el === altTarget) return;
+  altTarget = el;
+  const p = show();
+  draw(p, el);
+  const seq = ++altSeq;
+  p.label.innerHTML = '<span class="dim">…</span>';
+  p.label.hidden = false;
+  void altLabeler(el).then((text) => {
+    if (seq !== altSeq || !els || altTarget !== el) return;
+    els.label.innerHTML = text
+      ? `<span class="tag">${escapeHtml(text)}</span>`
+      : '<span class="dim">No source line for this element</span>';
+    els.label.hidden = false;
+  });
+}
+
+function altKey(e: KeyboardEvent): void {
+  if (e.key !== 'Alt' || picking) return;
+  if (e.type === 'keydown' && !altHeld) {
+    altHeld = true;
+    addEventListener('pointermove', altMove, true);
+  } else if (e.type === 'keyup') altRelease();
+}
+
+// Alt let go (or the window lost focus): take the label down unless a pick or a flash is showing.
+function altRelease(): void {
+  if (!altHeld && !altTarget) return;
+  altHeld = false;
+  altTarget = null;
+  altSeq++;
+  removeEventListener('pointermove', altMove, true);
+  if (!picking && !flashing) hideOverlay();
 }
 
 export const isPicking = (): boolean => picking;

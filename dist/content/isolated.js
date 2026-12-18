@@ -827,10 +827,55 @@
     if (cb && !was) {
       addEventListener("click", altClick, true);
       for (const t of ALT_BLOCKED) addEventListener(t, altSwallow, true);
+      addEventListener("keydown", altKey, true);
+      addEventListener("keyup", altKey, true);
+      addEventListener("blur", altRelease);
     } else if (!cb && was) {
       removeEventListener("click", altClick, true);
       for (const t of ALT_BLOCKED) removeEventListener(t, altSwallow, true);
+      removeEventListener("keydown", altKey, true);
+      removeEventListener("keyup", altKey, true);
+      removeEventListener("blur", altRelease);
+      altRelease();
     }
+  }
+  var altLabeler = null;
+  var altHeld = false;
+  var altTarget = null;
+  var altSeq = 0;
+  function setAltLabeler(fn) {
+    altLabeler = fn;
+  }
+  function altMove(e) {
+    if (!altHeld || picking || !altLabeler) return;
+    const el = hitTest(e.clientX, e.clientY);
+    if (!el || el === altTarget) return;
+    altTarget = el;
+    const p = show();
+    draw(p, el);
+    const seq = ++altSeq;
+    p.label.innerHTML = '<span class="dim">\u2026</span>';
+    p.label.hidden = false;
+    void altLabeler(el).then((text) => {
+      if (seq !== altSeq || !els || altTarget !== el) return;
+      els.label.innerHTML = text ? `<span class="tag">${escapeHtml(text)}</span>` : '<span class="dim">No source line for this element</span>';
+      els.label.hidden = false;
+    });
+  }
+  function altKey(e) {
+    if (e.key !== "Alt" || picking) return;
+    if (e.type === "keydown" && !altHeld) {
+      altHeld = true;
+      addEventListener("pointermove", altMove, true);
+    } else if (e.type === "keyup") altRelease();
+  }
+  function altRelease() {
+    if (!altHeld && !altTarget) return;
+    altHeld = false;
+    altTarget = null;
+    altSeq++;
+    removeEventListener("pointermove", altMove, true);
+    if (!picking && !flashing) hideOverlay();
   }
   var isPicking = () => picking;
   var selected = () => selectedEl;
@@ -1042,6 +1087,14 @@
       return sel;
     }
     setHoverInfo((el) => rpc("hover", el));
+    setAltLabeler(async (el) => {
+      const fw = rpc("inspect", el) ?? { chain: [] };
+      const owner = fw.elementIsHost ? fw.chain[1] : fw.chain[0];
+      if (!owner?.file) return null;
+      const loc = await templateLocation(owner.file, pageScriptUrls(), elementDesc(el));
+      if (loc && loc.score >= 3) return `${loc.file}:${loc.line}`;
+      return `${owner.file}:${owner.line ?? 1} (component class)`;
+    });
     function noSourceReason(fw, tag) {
       if (fw.error) return `Couldn't read component info: ${fw.error}`;
       const angular = (fw.framework ?? state.framework)?.name === "Angular";

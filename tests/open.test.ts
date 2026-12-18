@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ideUrl, resolveInProject, settingsFor, originOf } from '../src/background/open';
+
+const ROOT = 'C:\\work\\shop-app';
+
+test('a relative file resolves inside the project folder', () => {
+  assert.deepEqual(resolveInProject('src/app/card.html', ROOT, 'vscode'), { ok: true, path: 'C:/work/shop-app/src/app/card.html' });
+});
+
+test('an absolute file inside the project is allowed', () => {
+  assert.deepEqual(resolveInProject('C:/work/shop-app/src/a.ts', ROOT, 'vscode'), { ok: true, path: 'C:/work/shop-app/src/a.ts' });
+});
+
+test('paths outside the project are refused (INV-2)', () => {
+  assert.equal(resolveInProject('C:/Users/x/secret.ts', ROOT, 'vscode').ok, false);
+  assert.equal(resolveInProject('C:/work/shop-app-evil/a.ts', ROOT, 'vscode').ok, false, 'shared prefix is not inside');
+});
+
+test('.. segments are refused', () => {
+  assert.equal(resolveInProject('../../etc/passwd', ROOT, 'vscode').ok, false);
+  assert.equal(resolveInProject('src/../../x.ts', ROOT, 'vscode').ok, false);
+});
+
+test('without a project folder only WebStorm may take a relative path', () => {
+  assert.equal(resolveInProject('src/a.ts', '', 'vscode').ok, false);
+  assert.deepEqual(resolveInProject('src/a.ts', '', 'webstorm'), { ok: true, path: 'src/a.ts' });
+  assert.equal(resolveInProject('/etc/passwd', '', 'webstorm').ok, false);
+});
+
+test('VS Code and Cursor links encode each path segment', () => {
+  assert.equal(ideUrl('vscode', 'C:/work/shop app/src/a#1.html', 18, 1), 'vscode://file/C:/work/shop%20app/src/a%231.html:18:1');
+  assert.equal(ideUrl('cursor', '/home/me/app/a.ts', 3, 2), 'cursor://file/home/me/app/a.ts:3:2');
+});
+
+test('WebStorm link is a query URL', () => {
+  assert.equal(ideUrl('webstorm', 'C:/w/a.ts', 5, 1), 'webstorm://open?file=C%3A%2Fw%2Fa.ts&line=5&column=1');
+});
+
+test('settings use the folder saved for this site, else the legacy folder', () => {
+  assert.equal(settingsFor({ roots: { 'http://localhost:4200': 'C:/a' }, editor: 'cursor', idePort: '70' }, 'http://localhost:4200').root, 'C:/a');
+  assert.equal(settingsFor({ roots: { 'http://localhost:4200': 'C:/a' } }, 'http://localhost:5000').root, '');
+  assert.equal(settingsFor({ root: 'C:/old' }, 'http://localhost:5000').root, 'C:/old');
+});
+
+test('bad settings fall back to defaults', () => {
+  assert.deepEqual(settingsFor({ editor: 'emacs', idePort: -4 }, ''), { root: '', editor: 'vscode', idePort: 63342 });
+  assert.equal(settingsFor(null, '').editor, 'vscode');
+});
+
+test('origin of a tab url', () => {
+  assert.equal(originOf('http://localhost:4200/x?y=1'), 'http://localhost:4200');
+  assert.equal(originOf('not a url'), '');
+  assert.equal(originOf(undefined), '');
+});

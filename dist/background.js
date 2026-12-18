@@ -86,23 +86,28 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 function parseOpenRequest(m) {
-  const { file, line, col } = m;
+  const { file, line, col, tabId } = m;
   if (typeof file !== "string" || !file) return null;
   if (!Number.isInteger(line) || line < 1) return null;
   if (!Number.isInteger(col) || col < 1) return null;
-  return { type: "open-in-ide", file, line, col };
+  if (tabId !== void 0 && !Number.isInteger(tabId)) return null;
+  return { type: "open-in-ide", file, line, col, tabId };
+}
+async function tabFor(sender, req) {
+  if (sender.tab) return sender.tab;
+  if (req.tabId == null) return null;
+  return chrome.tabs.get(req.tabId).catch(() => null);
 }
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !isRecord(message)) return false;
   if (message.type === "open-in-ide") {
     const req = parseOpenRequest(message);
-    const tab = sender.tab;
-    if (!req || !tab) {
+    if (!req) {
       const bad = { ok: false, reason: "Bad open request." };
       sendResponse(bad);
       return false;
     }
-    void openInIde(tab, req).then(sendResponse);
+    void tabFor(sender, req).then((tab) => tab ? openInIde(tab, req) : { ok: false, reason: "No tab to open the file from." }).then(sendResponse);
     return true;
   }
   const tabId = sender.tab?.id;

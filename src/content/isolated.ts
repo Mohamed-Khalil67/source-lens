@@ -242,6 +242,16 @@ declare global { interface Window { __feLensBridge?: boolean } }
 
   picker.setHoverInfo((el) => rpc('hover', el) as HoverInfo | null);
 
+  // Where a click on this element would open, for the label shown while Alt is held.
+  picker.setAltLabeler(async (el) => {
+    const fw = (rpc('inspect', el) as InspectResult | null) ?? { chain: [] };
+    const owner = fw.elementIsHost ? fw.chain[1] : fw.chain[0];
+    if (!owner?.file) return null;
+    const loc = await templateLocation(owner.file, pageScriptUrls(), elementDesc(el));
+    if (loc && loc.score >= 3) return `${loc.file}:${loc.line}`;
+    return `${owner.file}:${owner.line ?? 1} (component class)`;
+  });
+
   // Why an element has no source line, in words the user can act on.
   function noSourceReason(fw: InspectResult, tag: string): string {
     if (fw.error) return `Couldn't read component info: ${fw.error}`;

@@ -217,24 +217,6 @@ var S = {
 
 // src/panel/core/editor.ts
 var DEFAULT_IDE_PORT = 63342;
-function absPath(file) {
-  if (/^([a-zA-Z]:[\\/]|\/)/.test(file)) return file.replaceAll("\\", "/");
-  if (!S.settings.root) return null;
-  return `${S.settings.root.replaceAll("\\", "/").replace(/\/$/, "")}/${file.replace(/^\.?\//, "")}`;
-}
-function editorUrl(file, line = 1, col = 1) {
-  const p = absPath(file);
-  if (!p) return null;
-  const slashed = p.startsWith("/") ? p : `/${p}`;
-  switch (S.settings.editor) {
-    case "cursor":
-      return `cursor://file${slashed}:${line}:${col}`;
-    case "webstorm":
-      return `webstorm://open?file=${encodeURIComponent(p)}&line=${line}&column=${col}`;
-    default:
-      return `vscode://file${slashed}:${line}:${col}`;
-  }
-}
 async function openViaIde(path, line, col) {
   const port2 = S.settings.idePort || DEFAULT_IDE_PORT;
   const root = `http://127.0.0.1:${port2}/api/file`;
@@ -265,29 +247,16 @@ function needsRoot() {
   $("#saved").textContent = "Set your project folder to open files.";
 }
 async function openInEditor(file, line, col) {
-  const path = absPath(file);
-  if (!path) {
-    if (S.settings.editor === "webstorm" && await openViaIde(file.replace(/^\.?\//, ""), line, col)) return;
-    needsRoot();
-    return;
-  }
-  if (S.settings.editor === "webstorm" && await openViaIde(path, line, col)) return;
-  const url = editorUrl(file, line, col);
-  if (!url) {
-    needsRoot();
-    return;
-  }
-  if (S.settings.editor === "webstorm") {
-    openSettings();
-    $("#ide-status").textContent = `No answer from WebStorm on port ${S.settings.idePort || DEFAULT_IDE_PORT}. Trying webstorm:// instead.`;
-  }
   if (S.tabId == null) return;
-  try {
-    await chrome.tabs.update(S.tabId, { url });
-  } catch {
-    openSettings();
-    $("#ide-status").textContent = `Chrome couldn't hand ${url.split(":")[0]}:// to ${S.settings.editor}. Is the editor installed, and its URL handler registered?`;
+  const req2 = { type: "open-in-ide", file, line, col, tabId: S.tabId };
+  const res2 = await chrome.runtime.sendMessage(req2).catch(() => null);
+  if (res2?.ok) return;
+  if (res2 && /project folder/.test(res2.reason)) {
+    needsRoot();
+    return;
   }
+  openSettings();
+  $("#ide-status").textContent = res2?.reason ?? "Source Lens could not reach the extension. Reload the page and try again.";
 }
 document.addEventListener("click", (e) => {
   const b = closest(e, "[data-open-file]");

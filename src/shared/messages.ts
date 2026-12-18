@@ -262,5 +262,6 @@ export type ResponseOf<T extends PanelRequest> = PanelRpc[T['type']]['res'];
 // ───────────── Alt+click: open a source location in the IDE ─────────────
 // Page (content script) → service worker. The file came from page data, so the
 // service worker checks it against the project folder before opening anything.
-export interface OpenInIdeRequest { type: 'open-in-ide'; file: string; line: number; col: number }
+// `tabId` is set by the side panel, which has no tab of its own; the page sends none.
+export interface OpenInIdeRequest { type: 'open-in-ide'; file: string; line: number; col: number; tabId?: number }
 export type OpenInIdeResult = { ok: true; editor: string } | { ok: false; reason: string };
