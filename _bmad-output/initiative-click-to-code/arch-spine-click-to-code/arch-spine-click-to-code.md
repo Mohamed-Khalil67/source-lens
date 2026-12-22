@@ -203,4 +203,4 @@ Operations: GitHub Actions runs typecheck, unit, e2e and build on every PR; a ta
 ## Open questions
 
 - Minimum Angular version (17.1+ for `debugInfo`)? — you, before E05.
-- Keep the Requests tab in this product? — you, before E06.
+- Keep the Requests tab in this product? Resolved: removed.

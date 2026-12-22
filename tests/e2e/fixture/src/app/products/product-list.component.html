@@ -1,5 +1,6 @@
 <h2>Fresh products</h2>
 <button type="button" id="search" (click)="keyword.set('milk')">Search milk</button>
+<button type="button" id="soon" disabled><i>Coming soon</i></button>
 <div id="note" contenteditable="true">my private note</div>
 @for (product of list.value(); track product.id) {
   <app-product-card

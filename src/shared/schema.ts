@@ -102,6 +102,15 @@ export function toTypeScript(value: unknown, rootName = 'Response', { dates = 's
   return `${ex}type ${pascal(rootName)} = ${top};${body ? `\n\n${body}` : ''}`;
 }
 
+// A type name from the last meaningful part of the URL: /api/v1/products/7 → Products.
+export function suggestName(url: string): string {
+  let segments: string[];
+  try { segments = new URL(url).pathname.split('/'); } catch { return 'Response'; }
+  const last = segments.filter((s) => s && !/^\d+$/.test(s) && !/^v\d+$/.test(s) && s !== 'api').at(-1) ?? '';
+  const words = last.replace(/\.\w+$/, '').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') || 'Response';
+}
+
 export interface ServiceSpec { method: string; url: string; hasBody: boolean; rootName: string; isArrayRoot: boolean }
 
 // A ready-to-paste Angular service method for the request.

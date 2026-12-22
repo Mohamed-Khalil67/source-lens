@@ -65,7 +65,7 @@ All bands are **(proposal)**. Counter-metric: OKR-1 must not be raised by hiding
 - Jump targets: template line, component class, style rule (CSS/SCSS line), parent component, error line, request line.
 - Automatic project-folder detection and a setup check that says what is wrong.
 - VS Code, Cursor, WebStorm and other JetBrains IDEs.
-- The existing Console, Network, Requests tabs (kept, made to use the same jump service).
+- The existing Network tab (kept, made to use the same jump service). Console became Errors and Requests was removed in December 2026: F12 covers the rest.
 - Automated tests and CI for the extension.
 
 **Later** (with what brings it in)
@@ -178,7 +178,7 @@ CAP-1, CAP-9. Moves all Angular-specific code behind one adapter interface, then
 | OQ-3 | Which Angular versions to support (proposal: 17+, because `debugInfo` arrived late in v17) | You | E05 start |
 | OQ-4 | Keep committing `dist/` or ship release zips only | You | E05 |
 | OQ-5 | Chrome Web Store listing, or developer-mode install only | You | After E05 |
-| OQ-6 | Keep the Requests tab (an HTTP client) in this product, or split it out | You | E06 |
+| OQ-6 | Resolved: the Requests tab is removed. Type generation moved to Network | You | E06 |
 
 **Risks**
 

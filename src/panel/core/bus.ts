@@ -1,14 +1,12 @@
 // A tiny typed event bus between panel modules.
-import type { NetEntry } from '../../shared/messages';
 import type { PanelError } from './state';
 
-export type TabName = 'inspect' | 'console' | 'network' | 'requests' | 'clicks';
+export type TabName = 'clicks' | 'network' | 'errors' | 'inspect';
 export interface BusEvents {
   counts: undefined;
   error: PanelError;
   'errors-cleared': undefined;
   'errors-mapped': undefined;
-  'to-requests': NetEntry;
   'goto-tab': TabName;
   'goto-errors': undefined;
   'settings-changed': undefined;

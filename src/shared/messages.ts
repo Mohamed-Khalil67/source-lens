@@ -65,8 +65,6 @@ export interface ErrUpdate { key: string; count: number; last: number }
 // ───────────── console ─────────────
 export type LogLevel = 'log' | 'info' | 'debug' | 'warn' | 'error';
 export interface LogMsg { id: string; level: LogLevel; args: Val[]; time: number; stack: string }
-export type EvalResult = { ok: true; value: Val } | { ok: false; error: string; stack?: string };
-export type EvalDone = EvalResult & { id: number };
 
 // ───────────── framework / inspect ─────────────
 // How the page reached the browser. Decides whether the absence of API calls
@@ -109,31 +107,9 @@ export interface InspectResult {
 }
 export interface HoverInfo { name: string | null; selector: string | null }
 
-// ───────────── CSS analysis ─────────────
-export interface BoxModel {
-  display: string;
-  position: string;
-  boxSizing: string;
-  width: number;
-  height: number;
-  margin: number[];
-  border: number[];
-  padding: number[];
-  content: [number, number];
-  key: { color: string; background: string; font: string; zIndex: string; overflow: string; gap: string };
-}
+// ───────────── layout checks ─────────────
 export interface LayoutWarning { level: 'error' | 'warn' | 'info'; text: string; hint: string }
-export interface RuleLine { prop: string; value: string; important: boolean; overridden: boolean }
-export interface RuleOut {
-  label: string;
-  selector: string;
-  matched?: string[];
-  ctx?: string[];
-  owner?: string | null;
-  inline?: boolean;
-  lines: RuleLine[];
-}
-export type CssAnalysis = { box: BoxModel; warnings: LayoutWarning[]; rules: RuleOut[] } | { error: string };
+export type LayoutCheck = { warnings: LayoutWarning[] } | { error: string };
 
 export interface ElementDesc {
   tag: string; id: string; classes: string[]; attrs: string[]; text: string;
@@ -169,7 +145,7 @@ export interface Selection {
   error?: string;
   rect: { w: number; h: number };
   text: string;
-  css: CssAnalysis | null;
+  layout: LayoutCheck | null;
 }
 
 // ───────────── clicks and page changes ─────────────
@@ -187,19 +163,16 @@ export type PageEvent =
   | { type: 'net:end'; payload: NetEnd }
   | { type: 'err'; payload: ErrPayload }
   | { type: 'log'; payload: LogMsg }
-  | { type: 'nav'; payload: NavEntry }
-  | { type: 'eval:done'; payload: EvalDone };
+  | { type: 'nav'; payload: NavEntry };
 
 export type PageRequest = {
-  type: 'detect' | 'owner' | 'inspect' | 'hover' | 'applyChanges' | 'eval';
+  type: 'detect' | 'owner' | 'inspect' | 'hover' | 'applyChanges';
   rid: number;
   q: string | null;
-  id?: number;
-  code?: string;
 };
 
-const PAGE_EVENTS = new Set<string>(['reply', 'framework', 'net:start', 'net:end', 'err', 'log', 'nav', 'eval:done']);
-const PAGE_REQUESTS = new Set<string>(['detect', 'owner', 'inspect', 'hover', 'applyChanges', 'eval']);
+const PAGE_EVENTS = new Set<string>(['reply', 'framework', 'net:start', 'net:end', 'err', 'log', 'nav']);
+const PAGE_REQUESTS = new Set<string>(['detect', 'owner', 'inspect', 'hover', 'applyChanges']);
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
@@ -280,9 +253,7 @@ export interface PanelRpc {
   'picker:toggle': { req: { type: 'picker:toggle' }; res: boolean };
   'picker:start': { req: { type: 'picker:start' }; res: boolean };
   'picker:stop': { req: { type: 'picker:stop' }; res: boolean };
-  eval: { req: { type: 'eval'; code: string }; res: EvalResult };
   'clear:activity': { req: { type: 'clear:activity' }; res: boolean };
-  'clear:logs': { req: { type: 'clear:logs' }; res: boolean };
   'clear:net': { req: { type: 'clear:net' }; res: boolean };
   'clear:errors': { req: { type: 'clear:errors' }; res: boolean };
   'select:path': { req: { type: 'select:path'; path: number[] }; res: Selection | null };

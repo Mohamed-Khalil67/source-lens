@@ -9,7 +9,7 @@ import { S } from '../../core/state';
 import { send } from '../../core/rpc';
 
 const SHOWN = 30;
-const opened = new Set<string>(); // folded console lists the user opened
+const opened = new Set<string>(); // folded message lists the user opened
 const base = (file: string): string => file.split('/').pop() ?? file;
 
 function stepsOf(i: number): Step[] {
@@ -43,7 +43,7 @@ function cardHtml(i: number): string {
       <button type="button" class="btn tiny ghost" data-copy-click="${esc(c.id)}">Copy report</button><span role="status" class="saved"></span></header>
     <div class="where">${where}</div>
     ${c.code ? `<code class="tpl">${esc(c.code)}</code>` : ''}
-    ${steps.length ? `${main.length ? list(main) : ''}${folded}` : `<p class="note">${c.time < clearedAt ? 'Requests or messages were cleared after this click.' : NOTHING}</p>`}
+    ${steps.length ? `${main.length ? list(main) : ''}${folded}` : `<p class="note">${c.time < clearedAt ? 'Requests or errors were cleared after this click.' : NOTHING}</p>`}
   </article>`;
 }
 
@@ -89,11 +89,10 @@ export function init(open: { request: (id: string) => void; error: (key: string)
     if (!(d instanceof HTMLDetailsElement) || !d.dataset.id) return;
     if (d.open) opened.add(d.dataset.id); else opened.delete(d.dataset.id);
   }, true);
-  for (const id of ['#net-clear', '#con-clear']) $(id).addEventListener('click', () => { if (id === '#con-clear') S.logs = []; dataCleared(); });
+  for (const id of ['#net-clear', '#err-clear']) $(id).addEventListener('click', dataCleared);
   $('#act-clear').addEventListener('click', () => {
     void send({ type: 'clear:activity' });
-    S.clicks = []; S.navs = [];
-    refresh();
+    clear();
   });
   refresh();
 }

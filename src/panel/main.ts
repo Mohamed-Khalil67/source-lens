@@ -9,11 +9,10 @@ import { DEFAULT_IDE_PORT, openViaIde } from './core/editor';
 import { send } from './core/rpc';
 import { S, type Editor } from './core/state';
 import * as activity from './features/activity/activity';
-import * as con from './features/console/console';
-import * as errors from './features/console/errors';
+import * as errors from './features/errors/errors';
+import * as errorList from './features/errors/list';
 import * as inspect from './features/inspect/inspect';
 import * as network from './features/network/network';
-import * as requests from './features/requests/requests';
 
 // ───────────── framework badge ─────────────
 // How the page was rendered decides what the Network tab can see at all.
@@ -45,9 +44,9 @@ function renderCounts(): void {
   $('#net-count').textContent = String(network.apiCount() || '');
   $('#net-fail').textContent = String(failN || '');
   $('#net-fail').title = failN ? `${failN} failed call${failN > 1 ? 's' : ''}` : '';
-  $('#con-count').textContent = String(con.total() || '');
-  $('#con-err').textContent = String(errN || '');
-  $('#con-err').title = errN ? `${errN} error${errN > 1 ? 's' : ''}` : '';
+  $('#err-warn').textContent = String(errors.warningCount() || '');
+  $('#err-count').textContent = String(errN || '');
+  $('#err-count').title = errN ? `${errN} error${errN > 1 ? 's' : ''}` : '';
   const strip: string[] = [];
   if (errN) strip.push(`<button type="button" class="health bad" data-go="errors">${errN} error${errN > 1 ? 's' : ''}</button>`);
   if (failN) strip.push(`<button type="button" class="health bad" data-go="failed">${failN} failed API call${failN > 1 ? 's' : ''}</button>`);
@@ -58,7 +57,8 @@ function renderCounts(): void {
 on('counts', renderCounts);
 on('errors-mapped', () => { if (S.selection) inspect.render(); });
 
-function showErrors(): void { selectTab('console'); con.showErrors(); }
+function showErrors(): void { selectTab('errors'); errorList.showErrors('error'); }
+function openError(key: string): void { selectTab('errors'); errorList.openError(key); }
 on('goto-errors', showErrors);
 
 $('#health').addEventListener('click', (e) => {
@@ -70,8 +70,8 @@ $('#health').addEventListener('click', (e) => {
 });
 
 // ───────────── tabs (left to right, as shown) ─────────────
-const TABS: TabName[] = ['console', 'network', 'clicks', 'inspect', 'requests'];
-const FIRST_TAB: TabName = 'console';
+const TABS: TabName[] = ['clicks', 'network', 'errors', 'inspect'];
+const FIRST_TAB: TabName = 'clicks';
 function selectTab(name: TabName): void {
   for (const t of TABS) {
     const tab = $(`#tab-${t}`), panel = $(`#panel-${t}`);
@@ -232,7 +232,6 @@ function resetView(): void {
   S.selection = null; S.framework = null; S.scripts = [];
   inspect.reset(); // ask the new page for its root element again
   network.clear();
-  con.clear();
   errors.clear();
   activity.clear();
   setPicking(false);
@@ -268,11 +267,9 @@ async function connect(): Promise<void> {
   setPicking(snap.picking);
   for (const n of snap.net) { S.net.set(n.id, n); network.upsert(n); }
   for (const e of snap.errors) void errors.add(e);
-  for (const m of snap.logs) con.addLog(m);
   S.clicks = snap.clicks; S.navs = snap.navs; S.logs = [...snap.logs];
   activity.refresh();
   renderFramework();
-  $('#con-empty').innerHTML = con.hints();
   inspect.render();
 }
 
@@ -287,7 +284,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
     case 'net:end': { const n = S.net.get(ev.payload.id); if (n) { Object.assign(n, ev.payload); network.upsert(n); activity.refresh(); } break; }
     case 'err:add': void errors.add(ev.payload).then(() => activity.refresh()); activity.refresh(); break;
     case 'err:update': errors.update(ev.payload); activity.refresh(); break;
-    case 'log': con.addLog(ev.payload); S.logs.push(ev.payload); if (S.logs.length > 500) S.logs.shift(); activity.refresh(); break;
+    case 'log': S.logs.push(ev.payload); if (S.logs.length > 500) S.logs.shift(); activity.refresh(); break;
     case 'click': S.clicks.push(ev.payload); S.clicks.sort((a, b) => a.time - b.time); if (S.clicks.length > 100) S.clicks.shift(); activity.refresh(); break;
     case 'nav': S.navs.push(ev.payload); if (S.navs.length > 100) S.navs.shift(); activity.refresh(); break;
     case 'selection': S.selection = ev.payload; setPicking(false); selectTab('inspect'); inspect.render(); break;
@@ -306,14 +303,15 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 
 // ───────────── start ─────────────
 network.init();
-activity.init({ request: (id) => { void network.openDetail(id); }, error: (key) => { selectTab('console'); con.openError(key); } });
-network.onOpenError((key) => { selectTab('console'); con.openError(key); });
-con.init();
+activity.init({ request: (id) => { void network.openDetail(id); }, error: openError });
+network.onOpenError(openError);
+errorList.init();
 inspect.init(() => { void startPick(); });
 void (async () => {
   const win = await chrome.windows.getCurrent();
   S.windowId = win.id ?? null;
   await loadSettings();
-  await requests.init();
+  // Left by the removed Requests tab; the drafts could hold tokens.
+  await chrome.storage.local.remove(['req:draft', 'req:vars', 'req:history']);
   await connect();
 })();

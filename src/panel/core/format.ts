@@ -5,7 +5,7 @@ import { esc } from './dom';
 export const fmtMs = (ms: number | null | undefined): string => (ms == null ? '…' : ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`);
 export const fmtSize = (b: number | null | undefined): string => (b == null || b === 0 ? '–' : b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 / 1024).toFixed(2)} MB`);
 
-// A captured value (component input, state, console argument).
+// A captured value (component input, state).
 export function val(v: Val | undefined): string {
   if (!v) return '<span class="v-null">—</span>';
   switch (v.t) {

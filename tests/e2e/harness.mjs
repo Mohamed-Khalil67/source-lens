@@ -62,6 +62,10 @@ export async function start() {
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       const { pathname } = new URL(req.url());
       if (api.failCart && req.method() === 'POST' && pathname.endsWith('/cart')) return route.fulfill({ status: 500, headers, json: { message: 'Cart is down' } });
+      const status = Number(/^\/status\/(\d+)$/.exec(pathname)?.[1]);
+      if (pathname === '/down') return route.abort('connectionrefused');
+      if (pathname === '/big') return route.fulfill({ headers, json: Array.from({ length: 6000 }, (_, id) => ({ id, note: 'x'.repeat(40) })) });
+      if (status) return route.fulfill({ status, headers, ...(status === 204 ? {} : { json: { message: '<img src=x onerror="window.pwned = 1">' } }) });
       const json = pathname.endsWith('/products') ? [{ id: 'p1', title: 'Milk' }]
         : pathname.endsWith('/signin') ? { token: 'fixture-token' }
           : { count: 2 };
@@ -89,7 +93,7 @@ export async function start() {
       await panel.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
       // The panel reconnects when the load completes; clear what the load itself did.
       await new Promise((r) => setTimeout(r, 500));
-      await panel.evaluate(() => { for (const id of ['#act-clear', '#net-clear', '#con-clear']) document.querySelector(id).click(); });
+      await panel.evaluate(() => { for (const id of ['#act-clear', '#net-clear', '#err-clear']) document.querySelector(id).click(); });
       await until('an empty panel', () => panel.evaluate(() => !document.querySelector('#act-list').children.length && !document.querySelector('#net-rows').children.length));
     };
     // The text of each click card, oldest first.

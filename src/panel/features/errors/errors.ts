@@ -1,4 +1,4 @@
-// Errors: the store and the detail view. They are listed in the Console tab.
+// Errors: the store and the detail view. They are listed in the Errors tab.
 // Failed HTTP calls are not listed here: the Network tab shows them.
 import type { ComponentInfo, ErrKind, ErrUpdate } from '../../../shared/messages';
 import { isAppFrame, mapStack, type AppFrame, type MappedFrame } from '../../../shared/sourcemap';
@@ -61,13 +61,13 @@ export async function detailHtml(e: PanelError): Promise<string> {
   const app = frames.filter(isAppFrame);
   const top = app[0];
   const tone = isWarning(e) ? 'warn' : 'error';
-  const code = top ? await codeBlock(top.orig.file, top.orig.line, { tone, before: 3, after: 2, label: `Thrown in ${top.orig.file}:${top.orig.line}` }) : '';
+  const code = top ? await codeBlock(top.orig.file, top.orig.line, { tone, before: 3, after: 2, label: `${e.kind === 'console' || e.kind === 'warn' ? 'Logged' : 'Thrown'} in ${top.orig.file}:${top.orig.line}` }) : '';
   return `
     <div class="box"><h3>What this means</h3><p>${esc(explain(e))}</p></div>
     ${e.code ? `<a class="ng-help" href="https://angular.dev/errors/${ngCode(e)}" target="_blank" rel="noopener">What ${ngCode(e)} means and how to fix it</a>` : ''}
     ${code || (e.stack ? '' : '<p class="note">No stack trace was captured for this error.</p>')}
     ${app.length > 1 ? `<details class="sub"><summary>Called through ${app.length - 1} more place${app.length > 2 ? 's' : ''} in your code</summary><ul class="frames">${app.slice(1, 8).map(frameLi).join('')}</ul></details>` : ''}
-    ${frames.length ? `<details class="sub"><summary>Full stack (${frames.length} frames)</summary><ul class="frames">${frames.map(frameLi).join('')}</ul></details>` : e.stack ? `<details class="sub"><summary>Raw stack</summary><pre class="body-pre">${esc(e.stack)}</pre></details>` : ''}
+    ${frames.length ? `<details class="sub"><summary>Full stack (${frames.length} frame${frames.length > 1 ? 's' : ''})</summary><ul class="frames">${frames.map(frameLi).join('')}</ul></details>` : e.stack ? `<details class="sub"><summary>Raw stack</summary><pre class="body-pre">${esc(e.stack)}</pre></details>` : ''}
     <p class="note">${esc(kindLabel(e.kind))}. First seen ${new Date(e.first).toLocaleTimeString()}${e.count > 1 ? `, last ${new Date(e.last).toLocaleTimeString()}` : ''}.</p>`;
 }
 

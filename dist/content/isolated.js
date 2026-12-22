@@ -3,7 +3,7 @@
   // src/shared/messages.ts
   var OUT = "__felens:out";
   var IN = "__felens:in";
-  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "nav", "eval:done"]);
+  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "nav"]);
   var isRecord = (v) => typeof v === "object" && v !== null;
   function parse(detail) {
     if (typeof detail !== "string") return null;
@@ -79,7 +79,7 @@
     s = s.replace(/^webpack:\/\/\/?/, "").replace(/^[a-z-]+:\/\/\/?/, "").replace(/^\.\//, "");
     return s.replace(/^(\.\.\/)+/, "");
   }
-  var isLibrary = (file) => /node_modules|\/@angular\/|\/rxjs\/|zone\.js|\/vite\/deps\/|\/@fs\/|polyfills|webpack\/|\(webpack\)|vite\/dist/.test(file);
+  var isLibrary = (file) => /node_modules|\/@angular\/|\/rxjs\/|zone\.js|\/vite\/deps\/|\/@fs\/|\/@vite\/|polyfills|webpack\/|\(webpack\)|vite\/dist/.test(file);
   var sourceIndex = /* @__PURE__ */ new Map();
   async function findSource(file, scriptUrls) {
     const want = file.replace(/^\.?\//, "");
@@ -340,15 +340,15 @@
       lastLabelled = el instanceof HTMLLabelElement && el.control ? { field: el.control, at: e.timeStamp } : null;
       const base = { id: `c${++seq}`, time: performance.timeOrigin + performance.now(), url: location.href, tag: el.localName, label: labelOf(el) };
       const tries = [];
-      const add2 = (node, events) => {
+      const add = (node, events) => {
         const file = node && host2.ownerFile(node);
         if (node && file) tries.push({ el: node, file, events });
       };
-      add2(el, "click");
-      if (el instanceof HTMLLabelElement) add2(el.control, "change");
-      else if (el.matches("input,select,textarea")) add2(el, "change");
-      if (el.matches('button:not([type="button"]):not([type="reset"]),input[type="submit"]')) add2(el.closest("form"), "submit");
-      for (let n = el.parentElement, d = 0; n && n !== document.body && d < DEPTH; n = n.parentElement, d++) add2(n, "click");
+      add(el, "click");
+      if (el instanceof HTMLLabelElement) add(el.control, "change");
+      else if (el.matches("input,select,textarea")) add(el, "change");
+      if (el.matches('button:not([type="button"]):not([type="reset"]),input[type="submit"]')) add(el.closest("form"), "submit");
+      for (let n = el.parentElement, d = 0; n && n !== document.body && d < DEPTH; n = n.parentElement, d++) add(n, "click");
       const own = host2.ownerFile(el);
       void (async () => {
         let first = null;
@@ -364,220 +364,7 @@
     }, true);
   }
 
-  // src/content/css-inspect.ts
-  function splitTopLevel(sel, sep = ",") {
-    const parts = [];
-    let depth = 0, cur = "", quote = null;
-    for (const ch of sel) {
-      if (quote) {
-        cur += ch;
-        if (ch === quote) quote = null;
-        continue;
-      }
-      if (ch === '"' || ch === "'") {
-        quote = ch;
-        cur += ch;
-        continue;
-      }
-      if (ch === "(" || ch === "[") depth++;
-      if (ch === ")" || ch === "]") depth--;
-      if (ch === sep && depth === 0) {
-        parts.push(cur.trim());
-        cur = "";
-        continue;
-      }
-      cur += ch;
-    }
-    if (cur.trim()) parts.push(cur.trim());
-    return parts;
-  }
-  var add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-  var cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-  var max = (list) => list.reduce((m, s) => cmp(s, m) > 0 ? s : m, [0, 0, 0]);
-  function specificity(selector) {
-    let s = [0, 0, 0];
-    let rest = selector;
-    rest = rest.replace(/:(is|not|has|where|nth-child|nth-last-child)\(((?:[^()]|\([^()]*\))*)\)/g, (_m, fn, args) => {
-      if (fn === "where") return " ";
-      if (fn.startsWith("nth")) {
-        s = add(s, [0, 1, 0]);
-        const of = /\bof\b(.*)$/.exec(args);
-        if (of?.[1]) s = add(s, max(splitTopLevel(of[1]).map(specificity)));
-        return " ";
-      }
-      s = add(s, max(splitTopLevel(args).map(specificity)));
-      return " ";
-    });
-    rest = rest.replace(/\[[^\]]*\]/g, () => {
-      s = add(s, [0, 1, 0]);
-      return " ";
-    });
-    rest = rest.replace(/#[\w-]+/g, () => {
-      s = add(s, [1, 0, 0]);
-      return " ";
-    });
-    rest = rest.replace(/\.[\w-]+/g, () => {
-      s = add(s, [0, 1, 0]);
-      return " ";
-    });
-    rest = rest.replace(/::[\w-]+(\([^)]*\))?/g, () => {
-      s = add(s, [0, 0, 1]);
-      return " ";
-    });
-    rest = rest.replace(/:[\w-]+(\([^)]*\))?/g, () => {
-      s = add(s, [0, 1, 0]);
-      return " ";
-    });
-    rest.replace(/(^|[\s>+~(])([a-zA-Z][\w-]*)/g, () => {
-      s = add(s, [0, 0, 1]);
-      return " ";
-    });
-    return s;
-  }
-  function sheetLabel(sheet) {
-    if (sheet.href) {
-      try {
-        const u = new URL(sheet.href);
-        return u.pathname.split("/").pop() || u.pathname;
-      } catch {
-        return sheet.href;
-      }
-    }
-    const owner = sheet.ownerNode;
-    if (owner instanceof HTMLStyleElement) return owner.id ? `<style#${owner.id}>` : "<style>";
-    return "constructed";
-  }
-  function collect(el) {
-    const matches = [];
-    let order = 0;
-    const visit = (rules, ctx, sheet) => {
-      for (const rule of rules) {
-        order++;
-        if (rule instanceof CSSStyleRule) {
-          let parts;
-          try {
-            parts = splitTopLevel(rule.selectorText);
-          } catch {
-            continue;
-          }
-          const hit = parts.filter((p) => {
-            try {
-              return el.matches(p);
-            } catch {
-              return false;
-            }
-          });
-          if (hit.length) matches.push({ rule, sheet, ctx, order, selector: rule.selectorText, matched: hit, spec: max(hit.map(specificity)) });
-          if (rule.cssRules.length) visit(rule.cssRules, ctx, sheet);
-        } else if (rule instanceof CSSMediaRule) {
-          const cond = rule.conditionText || rule.media.mediaText;
-          if (matchMedia(cond).matches) visit(rule.cssRules, [...ctx, `@media ${cond}`], sheet);
-        } else if (rule instanceof CSSSupportsRule) {
-          if (CSS.supports(rule.conditionText)) visit(rule.cssRules, [...ctx, `@supports ${rule.conditionText}`], sheet);
-        } else if (rule instanceof CSSLayerBlockRule) {
-          visit(rule.cssRules, [...ctx, `@layer ${rule.name}`], sheet);
-        } else if (rule instanceof CSSContainerRule) {
-          visit(rule.cssRules, [...ctx, `@container ${rule.conditionText}`], sheet);
-        } else if (typeof CSSScopeRule !== "undefined" && rule instanceof CSSScopeRule) {
-          visit(rule.cssRules, [...ctx, "@scope"], sheet);
-        }
-      }
-    };
-    const sheets = [...document.styleSheets, ...document.adoptedStyleSheets];
-    const root = el.getRootNode();
-    if (root instanceof ShadowRoot) sheets.push(...root.styleSheets, ...root.adoptedStyleSheets);
-    for (const sheet of sheets) {
-      let rules;
-      try {
-        rules = sheet.cssRules;
-      } catch {
-        continue;
-      }
-      visit(rules, [], sheet);
-    }
-    return matches;
-  }
-  var SHORTHANDS = [
-    "border-radius",
-    "border-width",
-    "border-style",
-    "border-color",
-    "border-top",
-    "border-right",
-    "border-bottom",
-    "border-left",
-    "border",
-    "margin",
-    "padding",
-    "background",
-    "font",
-    "flex",
-    "overflow",
-    "outline",
-    "transition",
-    "animation",
-    "grid-template",
-    "list-style",
-    "text-decoration",
-    "columns",
-    "mask"
-  ];
-  function declarations(style) {
-    const longhands = [];
-    for (let i = 0; i < style.length; i++) longhands.push(style.item(i));
-    const claimed = /* @__PURE__ */ new Set();
-    const lines = [];
-    for (const sh of SHORTHANDS) {
-      const v = style.getPropertyValue(sh);
-      if (!v) continue;
-      const parts = longhands.filter((l) => !claimed.has(l) && l.startsWith(`${sh}-`));
-      const first = parts[0];
-      if (!first) continue;
-      parts.forEach((p) => claimed.add(p));
-      lines.push({ prop: sh, value: v, important: style.getPropertyPriority(first) === "important", longhands: parts });
-    }
-    for (const l of longhands) {
-      if (claimed.has(l)) continue;
-      lines.push({ prop: l, value: style.getPropertyValue(l), important: style.getPropertyPriority(l) === "important", longhands: [l] });
-    }
-    return lines;
-  }
-  function scopeOwner(selector) {
-    const id = /\[_ng(?:content|host)-([\w-]+)\]/.exec(selector)?.[1];
-    if (!id) return null;
-    const host2 = document.querySelector(`[_nghost-${CSS.escape(id)}]`);
-    return host2 ? `<${host2.localName}>` : `_ng-${id}`;
-  }
-  function rulesFor(el) {
-    const matched = collect(el);
-    matched.sort((a, b) => cmp(b.spec, a.spec) || b.order - a.order);
-    const winners = /* @__PURE__ */ new Set();
-    const inline = el instanceof HTMLElement && el.getAttribute("style") ? declarations(el.style) : [];
-    const all = [
-      ...inline.length ? [{ label: "element.style", selector: 'style=""', lines: inline, inline: true }] : [],
-      ...matched.map((m) => ({
-        label: sheetLabel(m.sheet),
-        selector: m.selector,
-        matched: m.matched,
-        ctx: m.ctx,
-        owner: scopeOwner(m.selector),
-        lines: declarations(m.rule.style)
-      }))
-    ];
-    for (const important of [true, false]) {
-      for (const r of all) {
-        for (const d of r.lines) {
-          if (important !== d.important) continue;
-          d.overridden = d.longhands.every((lh) => winners.has(lh));
-          d.longhands.forEach((lh) => winners.add(lh));
-        }
-      }
-    }
-    return all.slice(0, 40).map((r) => ({
-      ...r,
-      lines: r.lines.map((d) => ({ prop: d.prop, value: d.value, important: d.important, overridden: !!d.overridden }))
-    }));
-  }
+  // src/content/layout.ts
   var ctx2d = null;
   function toRgba(color) {
     try {
@@ -692,40 +479,9 @@
     }
     return w;
   }
-  function boxModel(el) {
-    const cs = getComputedStyle(el);
-    const px = (v) => Math.round(parseFloat(v) * 10) / 10 || 0;
-    const r = el.getBoundingClientRect();
-    const round = (n) => Math.round(n * 10) / 10;
-    const margin = [px(cs.marginTop), px(cs.marginRight), px(cs.marginBottom), px(cs.marginLeft)];
-    const border = [px(cs.borderTopWidth), px(cs.borderRightWidth), px(cs.borderBottomWidth), px(cs.borderLeftWidth)];
-    const padding = [px(cs.paddingTop), px(cs.paddingRight), px(cs.paddingBottom), px(cs.paddingLeft)];
-    return {
-      display: cs.display,
-      position: cs.position,
-      boxSizing: cs.boxSizing,
-      width: round(r.width),
-      height: round(r.height),
-      margin,
-      border,
-      padding,
-      content: [
-        round(r.width - px(cs.paddingLeft) - px(cs.paddingRight) - px(cs.borderLeftWidth) - px(cs.borderRightWidth)),
-        round(r.height - px(cs.paddingTop) - px(cs.paddingBottom) - px(cs.borderTopWidth) - px(cs.borderBottomWidth))
-      ],
-      key: {
-        color: cs.color,
-        background: cs.backgroundColor,
-        font: `${cs.fontWeight} ${cs.fontSize}/${cs.lineHeight} ${cs.fontFamily.split(",")[0] ?? ""}`,
-        zIndex: cs.zIndex,
-        overflow: cs.overflow,
-        gap: cs.gap
-      }
-    };
-  }
-  function analyze(el) {
+  function checkLayout(el) {
     try {
-      return { box: boxModel(el), warnings: warnings(el), rules: rulesFor(el) };
+      return { warnings: warnings(el) };
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
     }
@@ -974,6 +730,14 @@
     manual = false;
     setHover(hitTest(pointer.x, pointer.y));
   }
+  var pressed = null;
+  function disabledPress(e) {
+    if (e.type === "pointerdown") pressed = e.button === 0 ? hitTest(e.clientX, e.clientY) : null;
+    if (e.type !== "pointerup") return null;
+    const el = pressed;
+    pressed = null;
+    return el?.closest(":disabled") && el === hitTest(e.clientX, e.clientY) ? el : null;
+  }
   function swallow(e) {
     if (!picking) return;
     e.preventDefault();
@@ -1018,6 +782,12 @@
       finish(hoverEl);
     }
   }
+  function onPress(e) {
+    if (!picking) return;
+    swallow(e);
+    const el = disabledPress(e);
+    if (el) finish(hoverEl ?? el);
+  }
   var BLOCKED = ["pointerdown", "pointerup", "mousedown", "mouseup"];
   function start(cb) {
     onPick = cb;
@@ -1030,7 +800,7 @@
     document.documentElement.style.cursor = "crosshair";
     addEventListener("pointermove", onMove, true);
     addEventListener("click", onClick, true);
-    for (const t of BLOCKED) addEventListener(t, swallow, true);
+    for (const t of BLOCKED) addEventListener(t, onPress, true);
     addEventListener("keydown", onKey, true);
     loop();
   }
@@ -1043,7 +813,7 @@
     document.documentElement.style.cursor = "";
     removeEventListener("pointermove", onMove, true);
     removeEventListener("click", onClick, true);
-    for (const t of BLOCKED) removeEventListener(t, swallow, true);
+    for (const t of BLOCKED) removeEventListener(t, onPress, true);
     removeEventListener("keydown", onKey, true);
     loop();
   }
@@ -1061,27 +831,34 @@
     e.preventDefault();
     e.stopImmediatePropagation();
   }
-  function altClick(e) {
-    if (!e.altKey || picking || !altPick) return;
-    altSwallow(e);
-    const el = hitTest(e.clientX, e.clientY);
+  function altOpen(el) {
     if (el) {
       select(el);
-      altPick(el);
+      altPick?.(el);
     }
+  }
+  function altPress(e) {
+    if (!e.altKey || picking) return;
+    altSwallow(e);
+    altOpen(disabledPress(e));
+  }
+  function altClick(e) {
+    if (!e.altKey || picking) return;
+    altSwallow(e);
+    altOpen(hitTest(e.clientX, e.clientY));
   }
   function setAltPick(cb) {
     const was = altPick !== null;
     altPick = cb;
     if (cb && !was) {
       addEventListener("click", altClick, true);
-      for (const t of ALT_BLOCKED) addEventListener(t, altSwallow, true);
+      for (const t of ALT_BLOCKED) addEventListener(t, altPress, true);
       addEventListener("keydown", altKey, true);
       addEventListener("keyup", altKey, true);
       addEventListener("blur", altRelease);
     } else if (!cb && was) {
       removeEventListener("click", altClick, true);
-      for (const t of ALT_BLOCKED) removeEventListener(t, altSwallow, true);
+      for (const t of ALT_BLOCKED) removeEventListener(t, altPress, true);
       removeEventListener("keydown", altKey, true);
       removeEventListener("keyup", altKey, true);
       removeEventListener("blur", altRelease);
@@ -1127,7 +904,6 @@
     if (!picking && !flashing) hideOverlay();
   }
   var isPicking = () => picking;
-  var selected = () => selectedEl;
 
   // src/content/isolated.ts
   (() => {
@@ -1149,8 +925,6 @@
       clicks: [],
       navs: []
     };
-    const pendingEval = /* @__PURE__ */ new Map();
-    let evalSeq = 0;
     const toPanel = (e) => {
       const msg = { type: "evt", ...e };
       chrome.runtime.sendMessage(msg).catch(() => {
@@ -1167,8 +941,8 @@
         });
       }, 250);
     };
-    const dropOldest = (m, max2) => {
-      if (m.size <= max2) return;
+    const dropOldest = (m, max) => {
+      if (m.size <= max) return;
       const first = m.keys().next();
       if (!first.done) m.delete(first.value);
     };
@@ -1250,13 +1024,6 @@
           if (state.navs.length > MAX_ACTIVITY) state.navs.shift();
           toPanel({ evt: "nav", payload: msg.payload });
           break;
-        case "eval:done": {
-          const { id, ...result } = msg.payload;
-          const respond = pendingEval.get(id);
-          pendingEval.delete(id);
-          respond?.(result);
-          break;
-        }
       }
     });
     function pageScriptUrls() {
@@ -1343,7 +1110,7 @@
         directives: fw.directives ?? [],
         rect: { w: Math.round(r.width), h: Math.round(r.height) },
         text: (el instanceof HTMLElement ? el.innerText : el.textContent ?? "").trim().slice(0, 80),
-        css: analyze(el)
+        layout: checkLayout(el)
       };
       if (fw.error) sel.error = fw.error;
       state.selection = sel;
@@ -1428,26 +1195,9 @@
           stop();
           reply(true);
           return false;
-        case "eval": {
-          const id = ++evalSeq;
-          const timer = setTimeout(() => {
-            if (!pendingEval.delete(id)) return;
-            reply({ ok: false, error: "No result after 30 s: the promise never settled." });
-          }, 3e4);
-          pendingEval.set(id, (r) => {
-            clearTimeout(timer);
-            reply(r);
-          });
-          const sel = selected();
-          rpc("eval", sel?.isConnected ? sel : null, { id, code: msg.code });
-          return true;
-        }
         case "clear:activity":
           state.clicks = [];
           state.navs = [];
-          reply(true);
-          return false;
-        case "clear:logs":
           state.logs = [];
           reply(true);
           return false;

@@ -3,7 +3,7 @@
   // src/shared/messages.ts
   var OUT = "__felens:out";
   var IN = "__felens:in";
-  var PAGE_REQUESTS = /* @__PURE__ */ new Set(["detect", "owner", "inspect", "hover", "applyChanges", "eval"]);
+  var PAGE_REQUESTS = /* @__PURE__ */ new Set(["detect", "owner", "inspect", "hover", "applyChanges"]);
   var isRecord = (v) => typeof v === "object" && v !== null;
   function parse(detail) {
     if (typeof detail !== "string") return null;
@@ -425,16 +425,19 @@
       return [text, ...args.slice(i)];
     }
     let logWindow = 0, logCount = 0, logDropped = 0;
+    function reportDropped() {
+      const v = `Source Lens skipped ${logDropped} console messages (more than 300 per second).`;
+      logDropped = 0;
+      emit({ type: "log", payload: { id: nextId(), level: "warn", args: [{ t: "str", v }], time: now(), stack: "" } });
+    }
     function emitLog(level, args) {
       const t = now();
       if (t - logWindow > 1e3) {
-        if (logDropped) emit({ type: "log", payload: { id: nextId(), level: "warn", args: [{ t: "str", v: `Source Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: "" } });
         logWindow = t;
         logCount = 0;
-        logDropped = 0;
       }
       if (++logCount > 300) {
-        logDropped++;
+        if (!logDropped++) setTimeout(reportDropped, 1e3);
         return;
       }
       emit({
@@ -458,38 +461,6 @@
         }
         return prev.apply(this, args);
       };
-    }
-    const indirectEval = eval;
-    async function runEval(id, code) {
-      try {
-        let result;
-        if (/\bawait\b/.test(code)) {
-          try {
-            result = indirectEval(`(async () => (${code}
-))()`);
-          } catch (e) {
-            if (!(e instanceof SyntaxError)) throw e;
-            result = indirectEval(`(async () => {${code}
-})()`);
-          }
-        } else {
-          result = indirectEval(code);
-        }
-        if (result instanceof Promise) result = await result;
-        emit({ type: "eval:done", payload: { id, ok: true, value: serialize(result, 0) } });
-      } catch (e) {
-        const blocked = e instanceof EvalError || /unsafe-eval|Content Security Policy/i.test(message(e));
-        const name = e instanceof Error ? e.name : "Error";
-        emit({
-          type: "eval:done",
-          payload: {
-            id,
-            ok: false,
-            error: blocked ? "This page blocks running code (its Content-Security-Policy has no unsafe-eval)." : `${name}: ${message(e)}`,
-            stack: e instanceof Error ? e.stack ?? "" : ""
-          }
-        });
-      }
     }
     const describeEl = (el) => {
       if (!el) return "";
@@ -672,10 +643,6 @@
             reply(true);
             break;
           }
-          case "eval":
-            if (target) window.$0 = target;
-            void runEval(msg.id ?? 0, msg.code ?? "");
-            break;
         }
       } catch (err) {
         reply({ error: message(err) });

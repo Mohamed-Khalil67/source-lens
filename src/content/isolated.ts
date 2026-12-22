@@ -1,16 +1,16 @@
 // Isolated-world content script: owns the per-page buffers (network, errors,
 // console), relays page-hook events to the side panel, and runs the picker and
-// CSS analysis on request.
+// layout checks on request.
 import {
   IN, OUT, PANEL_PORT, readPageEvent,
-  type BadgeMsg, type DomNode, type ErrPayload, type ErrorEntry, type EvalResult, type FrameworkInfo, type InspectResult,
+  type BadgeMsg, type DomNode, type ErrPayload, type ErrorEntry, type FrameworkInfo, type InspectResult,
   type HoverInfo, type LogMsg, type NetEntry, type PanelEvent, type PanelRequest, type ResponseOf,
   type RuntimeEvent, type Selection, type Snapshot, type PageRequest,
   type ClickEntry, type NavEntry, type ElementDesc, type OpenInIdeRequest, type OpenInIdeResult,
 } from '../shared/messages';
 import { templateLocation } from '../shared/template';
 import { watchClicks } from './activity';
-import { analyze } from './css-inspect';
+import { checkLayout } from './layout';
 import * as picker from './picker';
 
 declare global { interface Window { __feLensBridge?: boolean } }
@@ -33,8 +33,6 @@ declare global { interface Window { __feLensBridge?: boolean } }
     clicks: [] as ClickEntry[],
     navs: [] as NavEntry[],
   };
-  const pendingEval = new Map<number, (r: EvalResult) => void>();
-  let evalSeq = 0;
 
   const toPanel = (e: PanelEvent): void => {
     const msg: RuntimeEvent = { type: 'evt', ...e };
@@ -142,13 +140,6 @@ declare global { interface Window { __feLensBridge?: boolean } }
         if (state.navs.length > MAX_ACTIVITY) state.navs.shift();
         toPanel({ evt: 'nav', payload: msg.payload });
         break;
-      case 'eval:done': {
-        const { id, ...result } = msg.payload;
-        const respond = pendingEval.get(id);
-        pendingEval.delete(id);
-        respond?.(result);
-        break;
-      }
     }
   });
 
@@ -248,7 +239,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
       directives: fw.directives ?? [],
       rect: { w: Math.round(r.width), h: Math.round(r.height) },
       text: (el instanceof HTMLElement ? el.innerText : el.textContent ?? '').trim().slice(0, 80),
-      css: analyze(el),
+      layout: checkLayout(el),
     };
     if (fw.error) sel.error = fw.error;
     state.selection = sel;
@@ -337,25 +328,9 @@ declare global { interface Window { __feLensBridge?: boolean } }
         picker.stop();
         reply(true);
         return false;
-      case 'eval': {
-        // The page answers asynchronously (the code may await): keep the
-        // channel open and reply when 'eval:done' arrives.
-        const id = ++evalSeq;
-        const timer = setTimeout(() => {
-          if (!pendingEval.delete(id)) return;
-          reply({ ok: false, error: 'No result after 30 s: the promise never settled.' });
-        }, 30000);
-        pendingEval.set(id, (r) => { clearTimeout(timer); reply(r); });
-        const sel = picker.selected();
-        rpc('eval', sel?.isConnected ? sel : null, { id, code: msg.code });
-        return true;
-      }
       case 'clear:activity':
         state.clicks = [];
         state.navs = [];
-        reply(true);
-        return false;
-      case 'clear:logs':
         state.logs = [];
         reply(true);
         return false;

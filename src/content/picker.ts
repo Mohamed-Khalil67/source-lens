@@ -254,6 +254,17 @@ function onMove(e: PointerEvent): void {
   setHover(hitTest(pointer.x, pointer.y));
 }
 
+// Chrome sends no click for a press on a disabled control, only pointer events.
+// Returns that control's element once the press ends on the element it began on.
+let pressed: Element | null = null;
+function disabledPress(e: MouseEvent): Element | null {
+  if (e.type === 'pointerdown') pressed = e.button === 0 ? hitTest(e.clientX, e.clientY) : null;
+  if (e.type !== 'pointerup') return null;
+  const el = pressed;
+  pressed = null;
+  return el?.closest(':disabled') && el === hitTest(e.clientX, e.clientY) ? el : null;
+}
+
 function swallow(e: Event): void {
   if (!picking) return;
   e.preventDefault();
@@ -297,6 +308,13 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 
+function onPress(e: MouseEvent): void {
+  if (!picking) return;
+  swallow(e);
+  const el = disabledPress(e);
+  if (el) finish(hoverEl ?? el);
+}
+
 const BLOCKED = ['pointerdown', 'pointerup', 'mousedown', 'mouseup'] as const;
 
 export function start(cb: (el: Element) => void): void {
@@ -310,7 +328,7 @@ export function start(cb: (el: Element) => void): void {
   document.documentElement.style.cursor = 'crosshair';
   addEventListener('pointermove', onMove, true);
   addEventListener('click', onClick, true);
-  for (const t of BLOCKED) addEventListener(t, swallow, true);
+  for (const t of BLOCKED) addEventListener(t, onPress, true);
   addEventListener('keydown', onKey, true);
   loop();
 }
@@ -321,7 +339,7 @@ export function stop(): void {
   document.documentElement.style.cursor = '';
   removeEventListener('pointermove', onMove, true);
   removeEventListener('click', onClick, true);
-  for (const t of BLOCKED) removeEventListener(t, swallow, true);
+  for (const t of BLOCKED) removeEventListener(t, onPress, true);
   removeEventListener('keydown', onKey, true);
   loop();
 }
@@ -351,24 +369,31 @@ function altSwallow(e: MouseEvent): void {
   e.preventDefault();
   e.stopImmediatePropagation();
 }
-function altClick(e: MouseEvent): void {
-  if (!e.altKey || picking || !altPick) return;
+function altOpen(el: Element | null): void {
+  if (el) { select(el); altPick?.(el); }
+}
+function altPress(e: MouseEvent): void {
+  if (!e.altKey || picking) return;
   altSwallow(e);
-  const el = hitTest(e.clientX, e.clientY);
-  if (el) { select(el); altPick(el); }
+  altOpen(disabledPress(e));
+}
+function altClick(e: MouseEvent): void {
+  if (!e.altKey || picking) return;
+  altSwallow(e);
+  altOpen(hitTest(e.clientX, e.clientY));
 }
 export function setAltPick(cb: ((el: Element) => void) | null): void {
   const was = altPick !== null;
   altPick = cb;
   if (cb && !was) {
     addEventListener('click', altClick, true);
-    for (const t of ALT_BLOCKED) addEventListener(t, altSwallow, true);
+    for (const t of ALT_BLOCKED) addEventListener(t, altPress, true);
     addEventListener('keydown', altKey, true);
     addEventListener('keyup', altKey, true);
     addEventListener('blur', altRelease);
   } else if (!cb && was) {
     removeEventListener('click', altClick, true);
-    for (const t of ALT_BLOCKED) removeEventListener(t, altSwallow, true);
+    for (const t of ALT_BLOCKED) removeEventListener(t, altPress, true);
     removeEventListener('keydown', altKey, true);
     removeEventListener('keyup', altKey, true);
     removeEventListener('blur', altRelease);

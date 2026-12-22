@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Source Lens",
   "short_name": "Source Lens",
-  "description": "Inspect Angular components, templates, styles, network calls and console, and test HTTP requests with generated TypeScript interfaces.",
+  "description": "Open the source line of any element in your IDE, and see what each click, request and error in your Angular app comes from.",
   "version": "0.6.0",
   "minimum_chrome_version": "125",
   "icons": {

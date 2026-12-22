@@ -1,5 +1,5 @@
 // Source Lens: page (MAIN world) hook. Runs at document_start, before the app.
-// Captures fetch/XHR calls, errors and console output, runs Console code, and
+// Captures fetch/XHR calls, errors and console output, and
 // answers "which component rendered this element?" through Angular's `ng` debug API.
 // Everything is wrapped so a bug here can never break the page.
 import {
@@ -31,7 +31,7 @@ interface NgDef {
   standalone?: boolean;
 }
 declare global {
-  interface Window { ng?: NgDebugApi; Zone?: unknown; $0?: Element; __feLensHooked?: boolean }
+  interface Window { ng?: NgDebugApi; Zone?: unknown; __feLensHooked?: boolean }
   interface ErrorConstructor { stackTraceLimit: number } // V8
 }
 
@@ -446,13 +446,19 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     return [text, ...args.slice(i)];
   }
   let logWindow = 0, logCount = 0, logDropped = 0;
+  function reportDropped(): void {
+    const v = `Source Lens skipped ${logDropped} console messages (more than 300 per second).`;
+    logDropped = 0;
+    emit({ type: 'log', payload: { id: nextId(), level: 'warn', args: [{ t: 'str', v }], time: now(), stack: '' } });
+  }
   function emitLog(level: LogLevel, args: unknown[]): void {
     const t = now();
-    if (t - logWindow > 1000) {
-      if (logDropped) emit({ type: 'log', payload: { id: nextId(), level: 'warn', args: [{ t: 'str', v: `Source Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: '' } });
-      logWindow = t; logCount = 0; logDropped = 0;
+    if (t - logWindow > 1000) { logWindow = t; logCount = 0; }
+    if (++logCount > 300) {
+      // Say so even if nothing is logged afterwards.
+      if (!logDropped++) setTimeout(reportDropped, 1000);
+      return;
     }
-    if (++logCount > 300) { logDropped++; return; }
     emit({
       type: 'log',
       payload: {
@@ -475,35 +481,6 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
       } catch { /* ignore */ }
       return prev.apply(this, args);
     };
-  }
-
-  // Run code typed in the Console tab, in the page's global scope. Code that
-  // uses `await` runs inside an async function. `$0` is the picked element.
-  const indirectEval = eval;
-  async function runEval(id: number, code: string): Promise<void> {
-    try {
-      let result: unknown;
-      if (/\bawait\b/.test(code)) {
-        try { result = indirectEval(`(async () => (${code}\n))()`); }
-        catch (e) { if (!(e instanceof SyntaxError)) throw e; result = indirectEval(`(async () => {${code}\n})()`); }
-      } else {
-        result = indirectEval(code);
-      }
-      if (result instanceof Promise) result = await result;
-      emit({ type: 'eval:done', payload: { id, ok: true, value: serialize(result, 0) } });
-    } catch (e) {
-      const blocked = e instanceof EvalError || /unsafe-eval|Content Security Policy/i.test(message(e));
-      const name = e instanceof Error ? e.name : 'Error';
-      emit({
-        type: 'eval:done',
-        payload: {
-          id,
-          ok: false,
-          error: blocked ? 'This page blocks running code (its Content-Security-Policy has no unsafe-eval).' : `${name}: ${message(e)}`,
-          stack: e instanceof Error ? e.stack ?? '' : '',
-        },
-      });
-    }
   }
 
   // ───────────── Angular adapter ─────────────
@@ -670,11 +647,6 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
           reply(true);
           break;
         }
-        case 'eval':
-          // Read $0 now: the bridge removes the marker attribute right after dispatch.
-          if (target) window.$0 = target;
-          void runEval(msg.id ?? 0, msg.code ?? '');
-          break;
       }
     } catch (err) {
       reply({ error: message(err) });

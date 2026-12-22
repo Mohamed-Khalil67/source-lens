@@ -5,9 +5,9 @@ function ideOpenUrl(port2, path, line, col) {
 var IDE_BUSY = "The IDE is refusing requests: too many in the last minute. Wait a minute and try again.";
 async function askIdeToOpen(port2, path, line, col) {
   try {
-    const res2 = await fetch(ideOpenUrl(port2, path, line, col), { method: "GET", cache: "no-store" });
-    if (res2.status === 429) return "busy";
-    return res2.ok ? "ok" : "none";
+    const res = await fetch(ideOpenUrl(port2, path, line, col), { method: "GET", cache: "no-store" });
+    if (res.status === 429) return "busy";
+    return res.ok ? "ok" : "none";
   } catch {
     return "none";
   }
@@ -63,9 +63,9 @@ function parseMappings(mappings) {
 }
 var cache = /* @__PURE__ */ new Map();
 async function fetchJson(url) {
-  const res2 = await fetch(url);
-  if (!res2.ok) return null;
-  return res2.json();
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  return res.json();
 }
 function loadMap(scriptUrl) {
   const hit = cache.get(scriptUrl);
@@ -94,7 +94,7 @@ function cleanSource(source, sourceRoot) {
   s = s.replace(/^webpack:\/\/\/?/, "").replace(/^[a-z-]+:\/\/\/?/, "").replace(/^\.\//, "");
   return s.replace(/^(\.\.\/)+/, "");
 }
-var isLibrary = (file) => /node_modules|\/@angular\/|\/rxjs\/|zone\.js|\/vite\/deps\/|\/@fs\/|polyfills|webpack\/|\(webpack\)|vite\/dist/.test(file);
+var isLibrary = (file) => /node_modules|\/@angular\/|\/rxjs\/|zone\.js|\/vite\/deps\/|\/@fs\/|\/@vite\/|polyfills|webpack\/|\(webpack\)|vite\/dist/.test(file);
 var sourceIndex = /* @__PURE__ */ new Map();
 async function findSource(file, scriptUrls) {
   const want = file.replace(/^\.?\//, "");
@@ -107,10 +107,10 @@ async function findSource(file, scriptUrls) {
     if (!raw?.sourcesContent) continue;
     const contents = raw.sourcesContent;
     raw.sources.forEach((s, i) => {
-      const text = contents[i];
-      if (s == null || text == null) return;
+      const text2 = contents[i];
+      if (s == null || text2 == null) return;
       const clean = cleanSource(s, raw.sourceRoot);
-      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text);
+      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text2);
     });
     const found = sourceIndex.get(want);
     if (found != null) return found;
@@ -123,10 +123,10 @@ async function allSources(scriptUrls) {
     if (isLibrary(url)) continue;
     const raw = (await loadMap(url))?.raw;
     raw?.sources.forEach((s, i) => {
-      const text = raw.sourcesContent?.[i];
-      if (s == null || text == null) return;
+      const text2 = raw.sourcesContent?.[i];
+      if (s == null || text2 == null) return;
       const clean = cleanSource(s, raw.sourceRoot);
-      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text);
+      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text2);
     });
   }
   return [...sourceIndex].filter(([file]) => !isLibrary(file));
@@ -198,12 +198,12 @@ var ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" 
 var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c] ?? c);
 var closest = (e, sel) => e.target instanceof Element ? e.target.closest(sel) : null;
 var copyTimers = /* @__PURE__ */ new WeakMap();
-async function copyText(button, text) {
+async function copyText(button, text2) {
   const tip = button.parentElement?.querySelector('[role="status"]');
   clearTimeout(copyTimers.get(button));
   let ok = true;
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(text2);
   } catch {
     ok = false;
   }
@@ -240,7 +240,7 @@ var S = {
   clicks: [],
   navs: [],
   logs: [],
-  // for the Clicks tab; the Console keeps its own view
+  // for the Clicks tab
   selection: null,
   settings: { root: "", roots: {}, editor: "vscode", idePort: 63342, apiBase: "" },
   picking: false,
@@ -254,8 +254,8 @@ function openViaIde(path, line, col) {
 }
 function fileLink(file, line, col, label) {
   if (!file) return '<span class="file-link nofile">source location unavailable</span>';
-  const text = esc(label ?? `${file}${line ? `:${line}` : ""}${col ? `:${col}` : ""}`);
-  return `<button type="button" class="file-link" data-open-file="${esc(file)}" data-line="${line ?? 1}" data-col="${col ?? 1}" title="Open ${esc(file)} in your editor">${text}</button>`;
+  const text2 = esc(label ?? `${file}${line ? `:${line}` : ""}${col ? `:${col}` : ""}`);
+  return `<button type="button" class="file-link" data-open-file="${esc(file)}" data-line="${line ?? 1}" data-col="${col ?? 1}" title="Open ${esc(file)} in your editor">${text2}</button>`;
 }
 var openSettings = () => {
   $("#settings").togglePopover(true);
@@ -267,16 +267,16 @@ function needsRoot() {
 }
 async function openInEditor(file, line, col) {
   if (S.tabId == null) return;
-  const req2 = { type: "open-in-ide", file, line, col, tabId: S.tabId };
-  const res2 = await chrome.runtime.sendMessage(req2).catch(() => null);
-  if (res2?.ok) return;
-  if (res2 && /^Set the project folder/.test(res2.reason)) {
+  const req = { type: "open-in-ide", file, line, col, tabId: S.tabId };
+  const res = await chrome.runtime.sendMessage(req).catch(() => null);
+  if (res?.ok) return;
+  if (res && /^Set the project folder/.test(res.reason)) {
     needsRoot();
     return;
   }
   openSettings();
   $("#ide-status").dataset.tone = "bad";
-  $("#ide-status").textContent = res2?.reason ?? "Source Lens could not reach the extension. Reload the page and try again.";
+  $("#ide-status").textContent = res?.reason ?? "Source Lens could not reach the extension. Reload the page and try again.";
 }
 document.addEventListener("click", (e) => {
   const b = closest(e, "[data-open-file]");
@@ -302,17 +302,17 @@ async function pageScripts(refresh3 = false) {
 // src/shared/timeline.ts
 var WINDOW_MS = 5e3;
 var SKEW_MS = 5;
-var hideValues = (text) => text.replace(/([?&;][\w.[\]-]+=)[^&;#\s"')]+/g, "$1\u2026");
+var hideValues = (text2) => text2.replace(/([?&;][\w.[\]-]+=)[^&;#\s"')]+/g, "$1\u2026");
 function safeUrl(url) {
   const at = url.indexOf("#");
   const head = at < 0 ? url : url.slice(0, at);
   const route = at >= 0 && url[at + 1] === "/" ? `#${safeUrl(url.slice(at + 1))}` : "";
   const [path = "", ...rest] = head.split("?");
-  const query2 = rest.join("?");
-  const hidden = query2 ? `?${query2.split("&").map((p) => p.includes("=") ? `${p.split("=")[0] ?? ""}=\u2026` : "\u2026").join("&")}` : "";
+  const query = rest.join("?");
+  const hidden = query ? `?${query.split("&").map((p) => p.includes("=") ? `${p.split("=")[0] ?? ""}=\u2026` : "\u2026").join("&")}` : "";
   return hideValues(path.replace(/\/\/[^/@]*@/, "//")) + hidden + route;
 }
-var scrub = (text) => hideValues(text.replace(/\bhttps?:\/\/[^\s"')]+/g, (u) => safeUrl(u))).replace(/\bBearer\s+[\w.~+/=-]+/gi, "Bearer \u2026").replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "\u2026token\u2026");
+var scrub = (text2) => hideValues(text2.replace(/\bhttps?:\/\/[^\s"')]+/g, (u) => safeUrl(u))).replace(/\bBearer\s+[\w.~+/=-]+/gi, "Bearer \u2026").replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "\u2026token\u2026");
 var valText = (v) => {
   switch (v?.t) {
     case "str":
@@ -362,13 +362,13 @@ function stepsFor(click, next, seen) {
 var NOTHING = "No request, page change or message was recorded after this click.";
 function report(click, steps) {
   const where = click.file ? `${click.file}${click.line ? `:${click.line}` : ""}${click.line && !click.exact ? " (approximate)" : ""}` : "no source found";
-  const names = { nav: "Page changed to", net: "Request", error: "Error", warn: "Warning", log: "Console" };
+  const names2 = { nav: "Page changed to", net: "Request", error: "Error", warn: "Warning", log: "Console" };
   return [
     `Clicked <${click.tag}> "${click.label}" on ${safeUrl(click.url)}`,
     `Source: ${where}`,
     ...click.code ? [`Template: ${click.code}`] : [],
     "",
-    ...steps.length ? steps.map((s) => `+${Math.max(0, Math.round(s.at - click.time))} ms  ${names[s.kind]}: ${s.text}`) : [NOTHING],
+    ...steps.length ? steps.map((s) => `+${Math.max(0, Math.round(s.at - click.time))} ms  ${names2[s.kind]}: ${s.text}`) : [NOTHING],
     "",
     "Steps are linked to the click by timing only."
   ].join("\n");
@@ -422,8 +422,8 @@ function jsonTree(value, key = null, depth = 0) {
     return `<details class="j-node" ${depth < 1 ? "open" : ""}><summary>${label}<span class="v-other">${preview}</span></summary>${shown.map(([k, v]) => jsonTree(v, k, depth + 1)).join("")}${entries.length > shown.length ? `<div class="j-row v-null">\u2026 ${entries.length - shown.length} more</div>` : ""}</details>`;
   }
   const cls = typeof value === "string" ? "v-str" : typeof value === "number" ? "v-num" : "v-bool";
-  const text = typeof value === "string" ? `"${value.length > 300 ? `${value.slice(0, 300)}\u2026` : value}"` : String(value);
-  return `<div class="j-row">${label}<span class="${cls}">${esc(text)}</span></div>`;
+  const text2 = typeof value === "string" ? `"${value.length > 300 ? `${value.slice(0, 300)}\u2026` : value}"` : String(value);
+  return `<div class="j-row">${label}<span class="${cls}">${esc(text2)}</span></div>`;
 }
 
 // src/panel/features/activity/activity.ts
@@ -454,7 +454,7 @@ function cardHtml(i) {
       <button type="button" class="btn tiny ghost" data-copy-click="${esc(c.id)}">Copy report</button><span role="status" class="saved"></span></header>
     <div class="where">${where}</div>
     ${c.code ? `<code class="tpl">${esc(c.code)}</code>` : ""}
-    ${steps.length ? `${main.length ? list2(main) : ""}${folded}` : `<p class="note">${c.time < clearedAt ? "Requests or messages were cleared after this click." : NOTHING}</p>`}
+    ${steps.length ? `${main.length ? list2(main) : ""}${folded}` : `<p class="note">${c.time < clearedAt ? "Requests or errors were cleared after this click." : NOTHING}</p>`}
   </article>`;
 }
 var timer = 0;
@@ -484,10 +484,10 @@ function clear() {
 }
 function init(open) {
   $("#act-list").addEventListener("click", (e) => {
-    const req2 = closest(e, "[data-req]")?.dataset.req;
-    if (req2) {
+    const req = closest(e, "[data-req]")?.dataset.req;
+    if (req) {
       emit("goto-tab", "network");
-      open.request(req2);
+      open.request(req);
       return;
     }
     const err = closest(e, "[data-err-key]")?.dataset.errKey;
@@ -506,15 +506,10 @@ function init(open) {
     if (d.open) opened.add(d.dataset.id);
     else opened.delete(d.dataset.id);
   }, true);
-  for (const id of ["#net-clear", "#con-clear"]) $(id).addEventListener("click", () => {
-    if (id === "#con-clear") S.logs = [];
-    dataCleared();
-  });
+  for (const id of ["#net-clear", "#err-clear"]) $(id).addEventListener("click", dataCleared);
   $("#act-clear").addEventListener("click", () => {
     void send({ type: "clear:activity" });
-    S.clicks = [];
-    S.navs = [];
-    refresh();
+    clear();
   });
   refresh();
 }
@@ -534,17 +529,17 @@ function afterParen(s, open) {
   }
   return s.length;
 }
-function templateRange(text) {
-  if (text.trimStart().startsWith("<")) return [0, text.length];
-  const m = /\btemplate\s*:\s*`/.exec(text);
-  if (!m) return [0, text.length];
+function templateRange(text2) {
+  if (text2.trimStart().startsWith("<")) return [0, text2.length];
+  const m = /\btemplate\s*:\s*`/.exec(text2);
+  if (!m) return [0, text2.length];
   const start = m.index + m[0].length;
-  const end = text.indexOf("`", start);
-  return [start, end < 0 ? text.length : end];
+  const end = text2.indexOf("`", start);
+  return [start, end < 0 ? text2.length : end];
 }
-function parseTemplate(text) {
-  const [start, end] = templateRange(text);
-  const src = text.slice(0, end);
+function parseTemplate(text2) {
+  const [start, end] = templateRange(text2);
+  const src = text2.slice(0, end);
   const nodes = [];
   const stack = [];
   let line = 1;
@@ -671,9 +666,9 @@ function scoreNode(node, desc) {
   }
   return { score, missing };
 }
-function findTemplateLine(text, desc) {
-  if (!text || !desc.tag) return null;
-  const ranked = parseTemplate(text).filter((n) => n.tag === desc.tag).map((n) => ({ line: n.line, ...scoreNode(n, desc) })).sort((a, b) => b.score - a.score || a.line - b.line);
+function findTemplateLine(text2, desc) {
+  if (!text2 || !desc.tag) return null;
+  const ranked = parseTemplate(text2).filter((n) => n.tag === desc.tag).map((n) => ({ line: n.line, ...scoreNode(n, desc) })).sort((a, b) => b.score - a.score || a.line - b.line);
   const [best, next] = ranked;
   if (!best) return null;
   const rival = next && next.line !== best.line ? next.score : -Infinity;
@@ -722,20 +717,20 @@ function highlightHtml(line) {
   return out;
 }
 var highlight = (file, line) => /\.html?$/i.test(file) ? highlightHtml(line) : highlightTs(line);
-function snippetHtml(file, text, line, { before = 3, after = 3, tone = "focus", label } = {}) {
-  const lines = text.split("\n");
+function snippetHtml(file, text2, line, { before = 3, after = 3, tone = "focus", label } = {}) {
+  const lines = text2.split("\n");
   const from = Math.max(1, line - before);
   const to = Math.min(lines.length, line + after);
   const width = String(to).length;
-  const rows2 = [];
+  const rows3 = [];
   for (let n = from; n <= to; n++) {
-    rows2.push(`<div class="ln${n === line ? ` hl ${tone}` : ""}"><span class="no" style="--w:${width}ch">${n}</span><code>${highlight(file, lines[n - 1] ?? "") || " "}</code></div>`);
+    rows3.push(`<div class="ln${n === line ? ` hl ${tone}` : ""}"><span class="no" style="--w:${width}ch">${n}</span><code>${highlight(file, lines[n - 1] ?? "") || " "}</code></div>`);
   }
   const canGrow = from > 1 || to < lines.length;
   return `
     <figure class="code" data-file="${esc(file)}" data-line="${line}" data-tone="${tone}" data-before="${before}" data-after="${after}">
       <figcaption>${fileLink(file, line, null, label)}<button type="button" class="btn tiny primary" data-open-file="${esc(file)}" data-line="${line}" data-col="1" title="Open ${esc(file)}:${line} in your editor">Open in editor</button>${canGrow ? `<button type="button" class="btn tiny ghost" data-grow>${before >= 20 ? "Show less" : "Show more"}</button>` : ""}</figcaption>
-      <div class="lines" role="region" aria-label="Source of ${esc(file)} around line ${line}" tabindex="0">${rows2.join("")}</div>
+      <div class="lines" role="region" aria-label="Source of ${esc(file)} around line ${line}" tabindex="0">${rows3.join("")}</div>
     </figure>`;
 }
 async function projectSources() {
@@ -743,10 +738,10 @@ async function projectSources() {
 }
 async function codeBlock(file, line, opts = {}) {
   if (!file || !line) return "";
-  let text = await findSource(file, await pageScripts());
-  text ??= await findSource(file, await pageScripts(true));
-  if (text == null) return `<p class="note code-missing">Source not available in the page's source maps. ${fileLink(file, line, null, "Open in editor")}</p>`;
-  return snippetHtml(file, text, line, opts);
+  let text2 = await findSource(file, await pageScripts());
+  text2 ??= await findSource(file, await pageScripts(true));
+  if (text2 == null) return `<p class="note code-missing">Source not available in the page's source maps. ${fileLink(file, line, null, "Open in editor")}</p>`;
+  return snippetHtml(file, text2, line, opts);
 }
 var isTone = (t) => t === "focus" || t === "error" || t === "warn";
 document.addEventListener("click", (e) => {
@@ -756,10 +751,10 @@ document.addEventListener("click", (e) => {
   const { file = "", line = "1", tone } = fig.dataset;
   const big = Number(fig.dataset.before) < 20;
   void (async () => {
-    const text = await findSource(file, await pageScripts());
-    if (text == null) return;
+    const text2 = await findSource(file, await pageScripts());
+    if (text2 == null) return;
     const t = document.createElement("template");
-    t.innerHTML = snippetHtml(file, text, Number(line), { before: big ? 20 : 3, after: big ? 20 : 3, tone: isTone(tone) ? tone : "focus" }).trim();
+    t.innerHTML = snippetHtml(file, text2, Number(line), { before: big ? 20 : 3, after: big ? 20 : 3, tone: isTone(tone) ? tone : "focus" }).trim();
     const next = t.content.firstElementChild;
     if (next) fig.replaceWith(next);
   })();
@@ -768,7 +763,7 @@ async function templateFor2(tsFile) {
   return templateFor(tsFile, await pageScripts());
 }
 
-// src/panel/features/console/errors.ts
+// src/panel/features/errors/errors.ts
 var KIND_LABEL = { error: "Uncaught error", promise: "Unhandled promise rejection", console: "console.error", warn: "Warning", http: "Failed request", resource: "Failed to load" };
 var kindLabel = (k) => KIND_LABEL[k];
 var listed = (e) => e.kind !== "http";
@@ -809,13 +804,13 @@ async function detailHtml(e) {
   const app = frames.filter(isAppFrame);
   const top = app[0];
   const tone = isWarning(e) ? "warn" : "error";
-  const code = top ? await codeBlock(top.orig.file, top.orig.line, { tone, before: 3, after: 2, label: `Thrown in ${top.orig.file}:${top.orig.line}` }) : "";
+  const code = top ? await codeBlock(top.orig.file, top.orig.line, { tone, before: 3, after: 2, label: `${e.kind === "console" || e.kind === "warn" ? "Logged" : "Thrown"} in ${top.orig.file}:${top.orig.line}` }) : "";
   return `
     <div class="box"><h3>What this means</h3><p>${esc(explain(e))}</p></div>
     ${e.code ? `<a class="ng-help" href="https://angular.dev/errors/${ngCode(e)}" target="_blank" rel="noopener">What ${ngCode(e)} means and how to fix it</a>` : ""}
     ${code || (e.stack ? "" : '<p class="note">No stack trace was captured for this error.</p>')}
     ${app.length > 1 ? `<details class="sub"><summary>Called through ${app.length - 1} more place${app.length > 2 ? "s" : ""} in your code</summary><ul class="frames">${app.slice(1, 8).map(frameLi).join("")}</ul></details>` : ""}
-    ${frames.length ? `<details class="sub"><summary>Full stack (${frames.length} frames)</summary><ul class="frames">${frames.map(frameLi).join("")}</ul></details>` : e.stack ? `<details class="sub"><summary>Raw stack</summary><pre class="body-pre">${esc(e.stack)}</pre></details>` : ""}
+    ${frames.length ? `<details class="sub"><summary>Full stack (${frames.length} frame${frames.length > 1 ? "s" : ""})</summary><ul class="frames">${frames.map(frameLi).join("")}</ul></details>` : e.stack ? `<details class="sub"><summary>Raw stack</summary><pre class="body-pre">${esc(e.stack)}</pre></details>` : ""}
     <p class="note">${esc(kindLabel(e.kind))}. First seen ${new Date(e.first).toLocaleTimeString()}${e.count > 1 ? `, last ${new Date(e.last).toLocaleTimeString()}` : ""}.</p>`;
 }
 function explain(e) {
@@ -832,90 +827,37 @@ function explain(e) {
   return "Your front-end code threw this error. The highlighted line is where it happened.";
 }
 
-// src/panel/features/console/console.ts
-var LEVELS = { log: "log", debug: "log", info: "info", warn: "warn", error: "error" };
-var MAX_ROWS = 500;
+// src/panel/features/errors/list.ts
 var getLevel = () => ["all"];
-var last = null;
-var logCounts = { log: 0, info: 0, warn: 0, error: 0 };
-var errRows = /* @__PURE__ */ new Map();
-var history = [];
-var histPos = -1;
-var list = () => $("#con-list");
-var argHtml = (a) => a.t === "str" ? `<span class="con-text">${esc(a.v)}</span>` : val(a);
-function atBottom() {
-  const l = list();
-  return l.scrollHeight - l.scrollTop - l.clientHeight < 40;
-}
-function append(row) {
-  const stick = atBottom();
-  list().append(row);
-  while (list().children.length > MAX_ROWS) list().firstElementChild?.remove();
-  applyFilter(row);
-  if (stick) list().scrollTop = list().scrollHeight;
-  $("#con-empty").hidden = true;
-  updateNoMatch();
-}
-function rowFor(kind, inner, src = "") {
-  const row = document.createElement("div");
-  row.className = `con-row l-${kind}`;
-  row.innerHTML = `<span class="con-ico" aria-hidden="true"></span><div class="con-msg">${inner}</div><span class="con-src">${src}</span>`;
-  return row;
-}
-var part = (row, sel) => $(sel, row);
-async function locate(row, stack) {
-  if (!stack) return;
-  const frames = (await mapStack(stack, 8)).filter((x) => !/\/@vite\/client|\/@fs\/|pptr:|__puppeteer/.test(x.url));
-  const f = frames.find(isAppFrame) ?? frames.find((x) => x.orig) ?? frames[0];
-  if (!f) return;
-  part(row, ".con-src").innerHTML = f.orig ? fileLink(f.orig.file, f.orig.line, f.orig.col, `${f.orig.file.split("/").pop() ?? f.orig.file}:${f.orig.line}`) : `<span title="${esc(f.file)}">${esc(f.file.split("/").pop()?.split("?")[0] ?? f.file)}:${f.line}</span>`;
-}
-function addLog(m) {
-  const level = LEVELS[m.level];
-  logCounts[level]++;
-  const sig = `${level}|${JSON.stringify(m.args).slice(0, 2e3)}|${m.stack.split("\n")[0] ?? ""}`;
-  if (last && last.sig === sig && last.row.isConnected) {
-    last.count++;
-    const badge = part(last.row, ".con-times");
-    badge.textContent = String(last.count);
-    badge.hidden = false;
-    emit("counts");
-    return;
-  }
-  const row = rowFor(level, `<span class="con-times" hidden></span>${m.args.map(argHtml).join(" ")}`);
-  row.dataset.level = level;
-  last = { sig, row, count: 1 };
-  append(row);
-  void locate(row, m.stack);
-  emit("counts");
-}
-function errorRowHtml(e) {
-  const loc = appFrame(e);
+var rows = /* @__PURE__ */ new Map();
+var list = () => $("#err-list");
+function rowHtml(e) {
+  const loc = appFrame(e)?.orig;
   return `
-    <span class="con-ico" aria-hidden="true"></span>
-    <div class="con-msg">
-      <details class="con-err">
-        <summary><span class="con-times"${e.count > 1 ? "" : " hidden"}>${e.count}</span><span class="con-text">${esc(e.message)}</span>${e.code ? ' <span class="badge">Angular</span>' : ""}</summary>
-        <div class="con-err-body"><p class="note">Loading\u2026</p></div>
-      </details>
-    </div>
-    <span class="con-src">${loc ? fileLink(loc.orig.file, loc.orig.line, loc.orig.col, `${loc.orig.file.split("/").pop() ?? loc.orig.file}:${loc.orig.line}`) : ""}</span>`;
+    <span class="err-ico" aria-hidden="true"></span>
+    <details class="err-more">
+      <summary><span class="err-times"${e.count > 1 ? "" : " hidden"}>${e.count}</span><span class="err-text">${esc(e.message)}</span>${e.code ? ' <span class="badge">Angular</span>' : ""}</summary>
+      <div class="err-body"><p class="note">Loading\u2026</p></div>
+    </details>
+    <span class="err-src">${loc ? fileLink(loc.file, loc.line, loc.col, `${loc.file.split("/").pop() ?? loc.file}:${loc.line}`) : ""}</span>`;
 }
-function upsertError(e) {
+function upsert(e) {
   if (!listed(e)) return;
-  let row = errRows.get(e.key);
+  let row = rows.get(e.key);
+  const open = row?.querySelector("details")?.open ?? false;
   if (!row) {
+    const l = list();
+    const stick = l.scrollHeight - l.scrollTop - l.clientHeight < 40;
     row = document.createElement("div");
-    row.className = `con-row l-${isWarning(e) ? "warn" : "error"}`;
     row.dataset.level = isWarning(e) ? "warn" : "error";
+    row.className = `err-row l-${row.dataset.level}`;
     row.dataset.errKey = e.key;
-    errRows.set(e.key, row);
-    row.innerHTML = errorRowHtml(e);
-    last = null;
-    append(row);
+    rows.set(e.key, row);
+    row.innerHTML = rowHtml(e);
+    l.append(row);
+    if (stick) l.scrollTop = l.scrollHeight;
   } else {
-    const open = row.querySelector("details")?.open ?? false;
-    row.innerHTML = errorRowHtml(e);
+    row.innerHTML = rowHtml(e);
     if (open) void expand(row, e);
   }
   emit("counts");
@@ -924,160 +866,57 @@ async function expand(row, e) {
   const details = row.querySelector("details");
   if (!details) return;
   details.open = true;
-  part(row, ".con-err-body").innerHTML = await detailHtml(e);
+  $(".err-body", row).innerHTML = await detailHtml(e);
 }
 function openError(key) {
-  showErrors();
-  const row = errRows.get(key);
+  showErrors("all");
+  const row = rows.get(key);
   const e = S.errors.get(key);
   if (!row || !e) return;
   void expand(row, e);
   row.scrollIntoView({ block: "nearest" });
 }
-on("error", upsertError);
+on("error", upsert);
 on("errors-cleared", () => {
-  for (const row of errRows.values()) row.remove();
-  errRows.clear();
+  rows.clear();
+  list().replaceChildren();
   emit("counts");
 });
-var total = () => logCounts.log + logCounts.info + logCounts.warn + logCounts.error + errorCount() + warningCount();
-var countOf = (k) => {
-  switch (k) {
-    case "error":
-      return logCounts.error + errorCount();
-    case "warn":
-      return logCounts.warn + warningCount();
-    case "info":
-      return logCounts.info;
-    case "log":
-      return logCounts.log;
-    default:
-      return 0;
-  }
-};
-var query = () => $("#con-q").value.trim().toLowerCase();
-function applyFilter(row, q = query()) {
-  const lv = getLevel()[0] ?? "all";
-  const levelOk = lv === "all" || row.dataset.level === lv;
-  const textOk = !q || (row.textContent ?? "").toLowerCase().includes(q);
-  row.hidden = !(levelOk && textOk);
-}
 function refilter() {
-  const q = query();
-  const rows2 = $$(".con-row", list());
-  for (const row of rows2) applyFilter(row, q);
-  for (const b of $$("button", $("#con-levels"))) {
-    const n = b.querySelector(".n");
-    if (n) n.textContent = b.dataset.value === "all" ? "" : String(countOf(b.dataset.value ?? "") || "");
+  const level = getLevel()[0] ?? "all";
+  const q = input("#err-q").value.trim().toLowerCase();
+  for (const row of rows.values()) {
+    row.hidden = !((level === "all" || row.dataset.level === level) && (!q || (row.textContent ?? "").toLowerCase().includes(q)));
   }
-  updateNoMatch();
-}
-function updateNoMatch() {
-  const rows2 = $$(".con-row", list());
-  $("#con-nomatch").hidden = !rows2.length || rows2.some((r) => !r.hidden);
+  $('#err-levels [data-value="error"] .n').textContent = String(errorCount() || "");
+  $('#err-levels [data-value="warn"] .n').textContent = String(warningCount() || "");
+  $("#err-empty").hidden = rows.size > 0;
+  $("#err-nomatch").hidden = !rows.size || [...rows.values()].some((r) => !r.hidden);
 }
 on("counts", refilter);
-function showErrors() {
-  setChip($("#con-levels"), "error");
-  $("#con-q").value = "";
+function showErrors(level) {
+  setChip($("#err-levels"), level);
+  input("#err-q").value = "";
   refilter();
 }
-function clear3() {
-  list().replaceChildren();
-  errRows.clear();
-  last = null;
-  for (const k of Object.keys(logCounts)) logCounts[k] = 0;
-  $("#con-empty").hidden = false;
-  $("#con-nomatch").hidden = true;
-  emit("counts");
-}
-async function run(code) {
-  history.push(code);
-  if (history.length > 100) history.shift();
-  histPos = -1;
-  last = null;
-  append(rowFor("in", `<pre class="con-code">${esc(code)}</pre>`));
-  const pending = rowFor("out", '<span class="v-null">Running\u2026</span>');
-  append(pending);
-  const res2 = await send({ type: "eval", code });
-  const msg = part(pending, ".con-msg");
-  if (res2 == null) {
-    pending.className = "con-row l-error";
-    msg.textContent = "Not connected to the page. Reload the page and try again.";
-  } else if (res2.ok) {
-    msg.innerHTML = val(res2.value);
-  } else {
-    pending.className = "con-row l-error";
-    msg.innerHTML = `<span class="con-text">${esc(res2.error)}</span>`;
-  }
-  list().scrollTop = list().scrollHeight;
-}
-function grow(t) {
-  t.rows = Math.min(8, Math.max(1, t.value.split("\n").length));
-}
 function init2() {
-  getLevel = chipGroup($("#con-levels"), refilter);
-  input("#con-q").addEventListener("input", refilter);
-  $("#con-clear").addEventListener("click", () => {
-    void (async () => {
-      await send({ type: "clear:logs" });
-      await send({ type: "clear:errors" });
-      clear3();
-      clear2();
-    })();
+  getLevel = chipGroup($("#err-levels"), refilter);
+  input("#err-q").addEventListener("input", refilter);
+  $("#err-clear").addEventListener("click", () => {
+    void send({ type: "clear:errors" }).then(clear2);
   });
   list().addEventListener("toggle", (e) => {
     const details = e.target;
     if (!(details instanceof HTMLDetailsElement) || !details.open) return;
-    const row = details.closest(".con-row");
+    const row = details.closest(".err-row");
     const err = row?.dataset.errKey ? S.errors.get(row.dataset.errKey) : void 0;
     if (row && err) void expand(row, err);
   }, true);
-  const ta = $("#con-input");
-  ta.addEventListener("input", () => grow(ta));
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      const code = ta.value.trim();
-      if (!code) return;
-      ta.value = "";
-      grow(ta);
-      void run(code);
-      return;
-    }
-    const before = ta.value.slice(0, ta.selectionStart);
-    const after = ta.value.slice(ta.selectionEnd);
-    if (e.key === "ArrowUp" && !before.includes("\n") && history.length) {
-      e.preventDefault();
-      histPos = histPos < 0 ? history.length - 1 : Math.max(0, histPos - 1);
-      ta.value = history[histPos] ?? "";
-      grow(ta);
-    } else if (e.key === "ArrowDown" && !after.includes("\n") && histPos >= 0) {
-      e.preventDefault();
-      histPos = histPos + 1 < history.length ? histPos + 1 : -1;
-      ta.value = histPos < 0 ? "" : history[histPos] ?? "";
-      grow(ta);
-    } else if (e.key === "l" && e.ctrlKey) {
-      e.preventDefault();
-      $("#con-clear").click();
-    }
-  });
-  $("#con-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-  });
-  list().addEventListener("click", (e) => {
-    if (closest(e, ".con-src")) e.preventDefault();
-  });
-}
-function hints() {
-  const ng = S.framework?.name === "Angular";
-  return `Messages, errors and warnings from your app show up here, with the line that caused them. Type JavaScript below to run it in the page. <code>$0</code> is the element you picked${ng ? ", and <code>ng.getOwningComponent($0)</code> returns the component that rendered it" : ""}.`;
 }
 
 // src/panel/features/inspect/inspect.ts
 var subTab = "component";
-var isSubTab = (s) => s === "component" || s === "styles" || s === "layout";
+var isSubTab = (s) => s === "component" || s === "layout";
 var rootState = "idle";
 function ensureRoot() {
   if (S.selection || rootState !== "idle") return;
@@ -1132,7 +971,7 @@ function noComponentNote(sel) {
   if (sel.error) return `<p class="note">Couldn't read component info: ${esc(sel.error)}</p>`;
   const fw = sel.framework;
   if (fw?.name === "Angular" && !fw.dev) return `<p class="note">Production build: component info isn't available. Run the app with <code>ng serve</code>.</p>`;
-  if (!fw?.name) return `<p class="note">This page isn't an Angular app. The Styles and Layout tabs still apply.</p>`;
+  if (!fw?.name) return `<p class="note">This page isn't an Angular app. The Layout checks still apply.</p>`;
   return `<p class="note">This element isn't inside a component.</p>`;
 }
 async function loadCode(sel) {
@@ -1159,52 +998,13 @@ async function loadCode(sel) {
   const label = `${tpl.file}:${hit.line}${hit.exact ? "" : " (approximate)"}`;
   box.innerHTML = snippetHtml(tpl.file, tpl.text, hit.line, { before: 2, after: 3, tone: "focus", label });
 }
-function boxHtml(b) {
-  const side = (arr) => arr.map((n) => n || "\u2013");
-  const [mt, mr, mb, ml] = side(b.margin), [bt, br, bb, bl] = side(b.border), [pt, pr, pb, pl] = side(b.padding);
-  return `
-    <section class="section"><h3>Box model</h3>
-      <div class="boxm" role="img" aria-label="margin ${b.margin.join(" ")}, border ${b.border.join(" ")}, padding ${b.padding.join(" ")}, content ${b.content[0]} by ${b.content[1]}">
-        <div class="lyr m"><span class="lbl">margin</span><span class="t">${mt}</span><span class="b">${mb}</span><span class="l">${ml}</span><span class="r">${mr}</span>
-          <div class="lyr bd"><span class="lbl">border</span><span class="t">${bt}</span><span class="b">${bb}</span><span class="l">${bl}</span><span class="r">${br}</span>
-            <div class="lyr p"><span class="lbl">padding</span><span class="t">${pt}</span><span class="b">${pb}</span><span class="l">${pl}</span><span class="r">${pr}</span>
-              <div class="c">${b.content[0]} \xD7 ${b.content[1]}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="facts">
-        <span class="badge">display: ${esc(b.display)}</span>
-        <span class="badge">position: ${esc(b.position)}</span>
-        <span class="badge">${esc(b.boxSizing)}</span>
-        ${b.key.zIndex !== "auto" ? `<span class="badge">z-index: ${esc(b.key.zIndex)}</span>` : ""}
-        ${b.key.overflow !== "visible" ? `<span class="badge">overflow: ${esc(b.key.overflow)}</span>` : ""}
-      </div>
-    </section>`;
-}
-function stylesHtml(css) {
-  if (!css || "error" in css) return `<p class="note">CSS analysis failed${css ? `: ${esc(css.error)}` : ""}.</p>`;
-  const rules = css.rules.filter((r) => r.lines.length);
-  const rulesHtml = rules.length ? `
-    <section class="section"><h3>Rules <span class="n">${rules.length}, strongest first</span></h3>
-      ${rules.map((r) => `
-        <div class="rule">
-          <header>
-            <span class="sel">${esc(r.selector)}</span>
-            ${r.owner ? `<span class="owner" title="Scoped component styles">${esc(r.owner)}</span>` : `<span class="src">${esc(r.label)}</span>`}
-          </header>
-          ${r.ctx?.length ? `<div class="ctx">${r.ctx.map(esc).join(" ")}</div>` : ""}
-          <ul>${r.lines.map((d) => `<li class="${d.overridden ? "over" : ""}" ${d.overridden ? 'title="Overridden by a stronger rule"' : ""}><span class="p-name">${esc(d.prop)}</span>: ${esc(d.value)}${d.important ? ' <span class="imp">!important</span>' : ""};</li>`).join("")}</ul>
-        </div>`).join("")}
-    </section>` : '<section class="section"><h3>Rules</h3><p class="note">Only browser defaults and inherited styles apply.</p></section>';
-  return boxHtml(css.box) + rulesHtml;
-}
-var warningsOf = (css) => css && !("error" in css) ? css.warnings : [];
-function layoutHtml(css) {
-  const list2 = warningsOf(css);
+var warningsOf = (check) => check && !("error" in check) ? check.warnings : [];
+function layoutHtml(check) {
+  if (check && "error" in check) return `<p class="note">Couldn't check the layout: ${esc(check.error)}</p>`;
+  const list2 = warningsOf(check);
   return list2.length ? `<ul class="problems">${list2.map((w) => `<li class="problem ${esc(w.level)}"><strong>${esc(w.text)}</strong><span>${esc(w.hint)}</span></li>`).join("")}</ul>` : '<p class="all-good">No layout problems found on this element.</p>';
 }
-var layoutWarnings = () => warningsOf(S.selection?.css).filter((w) => w.level !== "info").length;
+var layoutWarnings = () => warningsOf(S.selection?.layout).filter((w) => w.level !== "info").length;
 var treeOpen = false;
 function nodeLabel(n) {
   const id = n.id ? `#${n.id}` : "";
@@ -1280,15 +1080,15 @@ function render() {
     emit("counts");
     return;
   }
-  const warnN = warningsOf(sel.css).length;
-  const tabs = [["component", "Component"], ["styles", "Styles"], ["layout", `Layout${warnN ? ` <span class="n warn">${warnN}</span>` : ""}`]];
+  const warnN = warningsOf(sel.layout).length;
+  const tabs = [["component", "Component"], ["layout", `Layout${warnN ? ` <span class="n warn">${warnN}</span>` : ""}`]];
   root.innerHTML = `
     ${treeHtml(sel)}
     <div class="seg" role="tablist" aria-label="Inspect views">
       ${tabs.map(([k, label]) => `<button type="button" role="tab" data-sub="${k}" aria-selected="${k === subTab}">${label}</button>`).join("")}
     </div>
     <div class="sub-body" role="tabpanel">
-      ${subTab === "component" ? componentHtml(sel) : subTab === "styles" ? stylesHtml(sel.css) : layoutHtml(sel.css)}
+      ${subTab === "component" ? componentHtml(sel) : layoutHtml(sel.layout)}
     </div>`;
   if (subTab === "component") void loadCode(sel);
   emit("counts");
@@ -1375,31 +1175,31 @@ function init3(startPick2) {
 }
 
 // src/shared/callsites.ts
-function stripComments(text) {
-  return text.replace(
+function stripComments(text2) {
+  return text2.replace(
     /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g,
     (m) => m.startsWith("/") ? m.replace(/[^\n]/g, " ") : m
   );
 }
-function skipGeneric(text, i) {
+function skipGeneric(text2, i) {
   let depth = 0;
-  for (let j = i; j < text.length && j < i + 400; j++) {
-    if (text[j] === "<") depth++;
-    else if (text[j] === ">" && text[j - 1] !== "=" && --depth === 0) return j + 1;
+  for (let j = i; j < text2.length && j < i + 400; j++) {
+    if (text2[j] === "<") depth++;
+    else if (text2[j] === ">" && text2[j - 1] !== "=" && --depth === 0) return j + 1;
   }
   return -1;
 }
 var STRING = /^\s*(?:'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`)/;
 function findHttpCalls(source) {
-  const text = stripComments(source);
+  const text2 = stripComments(source);
   const calls = [];
   const re = /(?:([\w$]+)(?:\(\s*\))?\s*\.\s*(get|post|put|patch|delete|head)|\b(fetch|httpResource))\b/g;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
+  for (let m = re.exec(text2); m; m = re.exec(text2)) {
     let i = re.lastIndex;
-    while (/\s/.test(text[i] ?? "")) i++;
-    if (text[i] === "<") i = skipGeneric(text, i);
-    if (i < 0 || text[i] !== "(") continue;
-    let rest = text.slice(i + 1, i + 600);
+    while (/\s/.test(text2[i] ?? "")) i++;
+    if (text2[i] === "<") i = skipGeneric(text2, i);
+    if (i < 0 || text2[i] !== "(") continue;
+    let rest = text2.slice(i + 1, i + 600);
     if (m[3] === "httpResource") rest = rest.replace(/^\s*\(\s*\)\s*=>\s*\(?\s*(?:\{\s*url\s*:)?/, "");
     rest = rest.replace(/^\s*[\w$.]+(?:\(\s*\))?\s*\+\s*(?=['"`])/, "");
     const s = STRING.exec(rest);
@@ -1410,7 +1210,7 @@ function findHttpCalls(source) {
     let method = (m[2] ?? "").toUpperCase();
     if (m[3] === "httpResource") method = "GET";
     if (m[3] === "fetch") method = /^[^)]*?\bmethod\s*:\s*['"`](\w+)/.exec(rest.slice(s?.[0].length ?? 0))?.[1]?.toUpperCase() ?? "GET";
-    calls.push({ method, url, line: text.slice(0, m.index).split("\n").length });
+    calls.push({ method, url, line: text2.slice(0, m.index).split("\n").length });
   }
   return calls;
 }
@@ -1440,9 +1240,9 @@ function matchScore(written, sent) {
 }
 function findDefinitions(sources, method, url) {
   const found = [];
-  for (const [file, text] of sources) {
+  for (const [file, text2] of sources) {
     if (!/\.ts$/.test(file) || /\.(spec|test|d)\.ts$/.test(file)) continue;
-    for (const c of findHttpCalls(text)) {
+    for (const c of findHttpCalls(text2)) {
       const score = c.method === method.toUpperCase() ? matchScore(c.url, url) : 0;
       if (score) found.push({ file, line: c.line, score });
     }
@@ -1535,6 +1335,206 @@ var SHORT = {
   failed: "Never reached the backend",
   aborted: "Cancelled by the page"
 };
+
+// src/shared/schema.ts
+var ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+var pascal = (s) => {
+  const p = s.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
+  return /^\d/.test(p) ? `_${p}` : p || "Item";
+};
+var singular = (s) => /ies$/.test(s) ? s.replace(/ies$/, "y") : /(ss|us)$/.test(s) ? s : s.replace(/s$/, "");
+var validKey = (k) => /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
+function shapeOf(v) {
+  if (v === null) return { kind: "null" };
+  if (Array.isArray(v)) {
+    const items = v.map(shapeOf);
+    return { kind: "array", item: items.length ? items.reduce(merge) : { kind: "unknown" } };
+  }
+  switch (typeof v) {
+    case "string":
+      return { kind: ISO.test(v) && v.length > 9 ? "date" : "string" };
+    case "number":
+      return { kind: "number" };
+    case "boolean":
+      return { kind: "boolean" };
+    case "object": {
+      const props = /* @__PURE__ */ new Map();
+      for (const [k, x] of Object.entries(v)) props.set(k, { shape: shapeOf(x), optional: false });
+      return { kind: "object", props };
+    }
+    default:
+      return { kind: "unknown" };
+  }
+}
+var members = (s) => s.kind === "union" ? s.of : [s];
+var stringy = (k) => k === "string" || k === "date";
+function merge(a, b) {
+  const out = [];
+  for (const m of [...members(a), ...members(b)]) {
+    const i = out.findIndex((x) => x.kind === m.kind || stringy(x.kind) && stringy(m.kind));
+    const same = out[i];
+    if (!same) {
+      out.push(m);
+      continue;
+    }
+    if (same.kind === "date" && m.kind === "string") out[i] = { kind: "string" };
+    else if (same.kind === "array" && m.kind === "array") out[i] = { kind: "array", item: merge(same.item, m.item) };
+    else if (same.kind === "object" && m.kind === "object") {
+      const props = new Map(same.props);
+      for (const [k, p] of m.props) {
+        const q = props.get(k);
+        props.set(k, q ? { shape: merge(q.shape, p.shape), optional: q.optional || p.optional } : { shape: p.shape, optional: true });
+      }
+      for (const [k, q] of props) if (!m.props.has(k)) props.set(k, { ...q, optional: true });
+      out[i] = { kind: "object", props };
+    }
+  }
+  return out.length === 1 && out[0] ? out[0] : { kind: "union", of: out };
+}
+function toTypeScript(value, rootName = "Response", { dates: dates2 = "string", exportKw = true } = {}) {
+  const decls = [];
+  const used = /* @__PURE__ */ new Set();
+  const uniq = (n) => {
+    let x = n, i = 2;
+    while (used.has(x)) x = n + i++;
+    used.add(x);
+    return x;
+  };
+  const ex = exportKw ? "export " : "";
+  function typeOf(s, hint) {
+    switch (s.kind) {
+      case "date":
+        return dates2 === "Date" ? "Date" : "string";
+      case "array": {
+        const one = singular(hint);
+        const t = typeOf(s.item, pascal(one) === pascal(hint) ? `${hint}Item` : one);
+        return /[|&]/.test(t) && !t.startsWith("(") ? `(${t})[]` : `${t}[]`;
+      }
+      case "object":
+        return declare(s.props, hint);
+      case "union": {
+        const parts = [...new Set(s.of.filter((m) => m.kind !== "null").map((m) => typeOf(m, hint)))];
+        if (s.of.some((m) => m.kind === "null")) parts.push("null");
+        return parts.join(" | ");
+      }
+      default:
+        return s.kind;
+    }
+  }
+  function declare(props, hint) {
+    if (!props.size) return "Record<string, unknown>";
+    const name = uniq(pascal(hint));
+    const idx = decls.push(null) - 1;
+    const lines = [...props].map(([k, p]) => `  ${validKey(k)}${p.optional ? "?" : ""}: ${typeOf(p.shape, k)};`);
+    decls[idx] = `${ex}interface ${name} {
+${lines.join("\n")}
+}`;
+    return name;
+  }
+  const root = shapeOf(value);
+  const top = typeOf(root, rootName);
+  const body = decls.filter((d) => d !== null).join("\n\n");
+  if (root.kind === "object" && top !== "Record<string, unknown>") return body;
+  return `${ex}type ${pascal(rootName)} = ${top};${body ? `
+
+${body}` : ""}`;
+}
+function suggestName(url) {
+  let segments2;
+  try {
+    segments2 = new URL(url).pathname.split("/");
+  } catch {
+    return "Response";
+  }
+  const last = segments2.filter((s) => s && !/^\d+$/.test(s) && !/^v\d+$/.test(s) && s !== "api").at(-1) ?? "";
+  const words = last.replace(/\.\w+$/, "").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("") || "Response";
+}
+function angularService({ method, url, hasBody, rootName, isArrayRoot }) {
+  const m = method.toLowerCase();
+  const name = pascal(rootName);
+  let path = url;
+  let base3 = "";
+  try {
+    const u = new URL(url);
+    path = u.pathname + u.search;
+    base3 = u.origin;
+  } catch {
+  }
+  const type = isArrayRoot ? `${name}[]` : name;
+  const call = hasBody && m !== "delete" ? `this.http.${m}<${type}>(\`\${this.base}${path}\`, body)` : `this.http.${m}<${type}>(\`\${this.base}${path}\`)`;
+  return `import { inject, Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+
+@Injectable({ providedIn: 'root' })
+export class ${name}Api {
+  private readonly http = inject(HttpClient);
+  private readonly base = '${base3}';
+
+  ${m}${name}(${hasBody ? "body: unknown" : ""}) {
+    return ${call};
+  }
+}`;
+}
+
+// src/panel/features/network/types.ts
+var names = /* @__PURE__ */ new Map();
+var dates = "string";
+var text = (n) => n.resBody?.text ?? "";
+var hasTypes = (n) => /^\s*[[{]/.test(text(n));
+function generate(n) {
+  let value;
+  try {
+    value = JSON.parse(text(n));
+  } catch {
+    return null;
+  }
+  const rootName = names.get(n.id) || suggestName(n.url);
+  return {
+    ts: toTypeScript(value, rootName, { dates }),
+    svc: angularService({ method: n.method, url: n.url, hasBody: !!n.reqBody?.text, rootName, isArrayRoot: Array.isArray(value) })
+  };
+}
+function typesHtml(n) {
+  const g = generate(n);
+  if (!g) return `<p class="note">${n.resBody?.truncated ? "This response is over 200 KB, so only its start was kept. Types need the whole response." : "This response is not valid JSON."}</p>`;
+  const block = (title, kind, code) => `
+    <div class="code-head"><span>${title}</span><span><button type="button" class="btn small" data-copy-types="${kind}">Copy</button><span role="status" class="saved"></span></span></div>
+    <pre class="ty-code" data-types="${kind}">${esc(code)}</pre>`;
+  return `<div class="ty-line">
+      <label for="ty-name">Name</label><input id="ty-name" type="text" value="${esc(names.get(n.id) ?? suggestName(n.url))}" spellcheck="false" autocomplete="off">
+      <label for="ty-dates">Dates</label><select id="ty-dates">${["string", "Date"].map((d) => `<option${d === dates ? " selected" : ""}>${d}</option>`).join("")}</select></div>
+    ${block("Interfaces", "ts", g.ts)}
+    ${block("Angular service", "svc", g.svc)}
+    <p class="note">Fields missing from some array items are optional. Check <code>null</code> and union types against your API contract.</p>`;
+}
+var clear3 = () => names.clear();
+function init4(root, current) {
+  const refresh3 = (n) => {
+    const g = generate(n);
+    if (!g || !$maybe("#ty-name", root)) return;
+    $('[data-types="ts"]', root).textContent = g.ts;
+    $('[data-types="svc"]', root).textContent = g.svc;
+  };
+  root.addEventListener("input", (e) => {
+    const n = current();
+    if (!n || !(e.target instanceof HTMLInputElement) || e.target.id !== "ty-name") return;
+    names.set(n.id, e.target.value.trim());
+    refresh3(n);
+  });
+  root.addEventListener("change", (e) => {
+    const n = current();
+    if (!n || !(e.target instanceof HTMLSelectElement) || e.target.id !== "ty-dates") return;
+    dates = e.target.value === "Date" ? "Date" : "string";
+    refresh3(n);
+  });
+  root.addEventListener("click", (e) => {
+    const b = closest(e, "[data-copy-types]");
+    const n = current();
+    const g = b && n ? generate(n) : null;
+    if (b && g) void copyText(b, b.dataset.copyTypes === "ts" ? g.ts : g.svc);
+  });
+}
 
 // src/panel/features/network/network.ts
 var urlOf = (u) => {
@@ -1655,7 +1655,7 @@ function siteHtml(site) {
   const { at, from } = site;
   return `<span class="site">${fileLink(at.orig.file, at.orig.line, at.orig.col, `${base2(at.orig.file)}:${at.orig.line}`)}${from ? ` <span class="dim">from</span> ${fileLink(from.orig.file, from.orig.line, from.orig.col, `${base2(from.orig.file)}:${from.orig.line}`)}` : ""}</span>`;
 }
-var rows = /* @__PURE__ */ new Map();
+var rows2 = /* @__PURE__ */ new Map();
 var selectedId = null;
 var dupCounts = /* @__PURE__ */ new Map();
 var nameOf = (url) => {
@@ -1669,7 +1669,7 @@ var pathOf = (url) => {
   return u ? u.host + u.pathname : url;
 };
 var isTransfer = (n) => n.kind === "transfer";
-function rowHtml(n) {
+function rowHtml2(n) {
   const sc = statusClass(n);
   const tag = problems(n, dupCounts.get(n.id)).find((p) => p.level !== "info");
   const dur = n.end ? n.end - n.start : null;
@@ -1688,15 +1688,15 @@ function rowHtml(n) {
     <td class="c-size">${fmtSize(n.size)}</td>`;
 }
 function ensureRow(n) {
-  let tr = rows.get(n.id);
+  let tr = rows2.get(n.id);
   if (!tr) {
     tr = document.createElement("tr");
     tr.dataset.id = n.id;
-    rows.set(n.id, tr);
+    rows2.set(n.id, tr);
     $("#net-rows").append(tr);
   }
   tr.className = `net-row st-${statusClass(n)}${problems(n, dupCounts.get(n.id)).some((p) => p.level === "error") ? " problem" : ""}`;
-  tr.innerHTML = rowHtml(n);
+  tr.innerHTML = rowHtml2(n);
   const row = tr;
   if (isTransfer(n)) return;
   void callSite(n).then(async (site) => {
@@ -1708,8 +1708,8 @@ function ensureRow(n) {
     }
   });
 }
-function upsert(n) {
-  if (rows.has(n.id)) {
+function upsert2(n) {
+  if (rows2.has(n.id)) {
     ensureRow(n);
     if (selectedId === n.id) void renderDetail(n.id, true);
   }
@@ -1720,11 +1720,11 @@ function syncRows() {
   fellBack = scope === "api" && S.net.size > 0 && ![...S.net.values()].some(isBackendCall);
   const show = (n) => fellBack || isBackendCall(n);
   for (const n of S.net.values()) {
-    const row = rows.get(n.id);
+    const row = rows2.get(n.id);
     if (show(n) && !row) ensureRow(n);
     else if (!show(n) && row) {
       row.remove();
-      rows.delete(n.id);
+      rows2.delete(n.id);
       if (selectedId === n.id) closeDetail();
     }
   }
@@ -1733,13 +1733,14 @@ function clear4() {
   S.net.clear();
   defCache.clear();
   siteCache.clear();
+  clear3();
   dupCounts.clear();
-  for (const tr of rows.values()) tr.remove();
-  rows.clear();
+  for (const tr of rows2.values()) tr.remove();
+  rows2.clear();
   if (selectedId) closeDetail();
   scheduleRefresh();
 }
-var apiCalls = () => [...S.net.values()].filter((n) => rows.has(n.id));
+var apiCalls = () => [...S.net.values()].filter((n) => rows2.has(n.id));
 function computeDups() {
   const groups = /* @__PURE__ */ new Map();
   for (const n of apiCalls()) {
@@ -1770,7 +1771,7 @@ function matches(n) {
   if (scope === "problems" && !isProblem(n)) return false;
   const q = input("#net-q").value.trim().toLowerCase();
   if (q) {
-    const site = rows.get(n.id)?.querySelector(".site-line")?.textContent ?? "";
+    const site = rows2.get(n.id)?.querySelector(".site-line")?.textContent ?? "";
     if (!`${n.method} ${n.url} ${n.status ?? ""} ${site}`.toLowerCase().includes(q)) return false;
   }
   return true;
@@ -1788,10 +1789,10 @@ function refresh2() {
   const visibleIds = new Set(visible.map((n) => n.id));
   visible.sort((a, b) => b.start - a.start);
   const tbody = $("#net-rows");
-  for (const [id, tr] of rows) tr.hidden = !visibleIds.has(id);
+  for (const [id, tr] of rows2) tr.hidden = !visibleIds.has(id);
   let prev = null;
   for (const n of visible) {
-    const tr = rows.get(n.id);
+    const tr = rows2.get(n.id);
     if (!tr) continue;
     const want = prev ? prev.nextElementSibling : tbody.firstElementChild;
     if (want !== tr) {
@@ -1821,19 +1822,19 @@ function emptyText() {
     which means the transfer cache is off, the data is resolved server-side only, or the page was served from a cache.
     <b>Navigate inside the app</b> (a route change runs HttpClient in the browser) to see client-side calls.`;
 }
-var isDetailTab = (v) => v === "initiator" || v === "request" || v === "response";
+var isDetailTab = (v) => v === "initiator" || v === "request" || v === "response" || v === "types";
 var detailTab = "request";
 function prettyBody(b, headers) {
   if (!b) return '<p class="note">No body.</p>';
   if (!b.text) return `<p class="note">${esc(b.note ?? "Empty body.")}</p>`;
-  let text = b.text;
-  if (/json/.test(headerVal(headers, "content-type")) || /^\s*[[{]/.test(text)) {
+  let text2 = b.text;
+  if (/json/.test(headerVal(headers, "content-type")) || /^\s*[[{]/.test(text2)) {
     try {
-      text = JSON.stringify(JSON.parse(text), null, 2);
+      text2 = JSON.stringify(JSON.parse(text2), null, 2);
     } catch {
     }
   }
-  return `<pre class="body-pre">${esc(text)}</pre>${b.truncated ? '<p class="note">Truncated at 200 KB.</p>' : ""}`;
+  return `<pre class="body-pre">${esc(text2)}</pre>${b.truncated ? '<p class="note">Truncated at 200 KB.</p>' : ""}`;
 }
 var headerList = (list2) => list2?.length ? `<dl class="kv">${list2.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : '<p class="note">None captured.</p>';
 function parsedJson(n) {
@@ -1900,7 +1901,9 @@ async function meaningHtml(n) {
 }
 function tabsFor(n) {
   const tabs = isTransfer(n) ? [] : [["initiator", "Code"]];
-  return [...tabs, ["request", "Request"], ["response", "Response"]];
+  tabs.push(["request", "Request"], ["response", "Response"]);
+  if (hasTypes(n)) tabs.push(["types", "Types"]);
+  return tabs;
 }
 async function tabBody(n, tab) {
   const dur = n.end ? n.end - n.start : null;
@@ -1928,6 +1931,8 @@ async function tabBody(n, tab) {
         ${prettyBody(n.resBody, n.resHeaders)}`}
         <h4>Response headers</h4>${headerList(n.resHeaders)}`;
     }
+    case "types":
+      return typesHtml(n);
     case "initiator":
       return codeTab(n);
   }
@@ -1975,7 +1980,7 @@ async function renderDetail(id, keepTab = false) {
       </div>
       <div class="tab-body" role="tabpanel">${body}</div>
       <div class="actions">
-        <button type="button" class="btn small" data-act="to-requests">Open in Requests</button>
+        <button type="button" class="btn small" data-copy="fetch" title="Paste it in the browser console (F12) to send the call again">Copy as fetch</button>
         <button type="button" class="btn small" data-copy="curl">Copy as cURL</button>
         <button type="button" class="btn small" data-copy="response">Copy response</button>
         <span role="status" class="saved"></span>
@@ -1988,8 +1993,8 @@ function firstTab(n, tabs) {
 }
 async function openDetail(id) {
   selectedId = id;
-  for (const tr of rows.values()) tr.removeAttribute("aria-current");
-  rows.get(id)?.setAttribute("aria-current", "true");
+  for (const tr of rows2.values()) tr.removeAttribute("aria-current");
+  rows2.get(id)?.setAttribute("aria-current", "true");
   await renderDetail(id);
   $("#net-list-view").inert = true;
   $("#net-detail").hidden = false;
@@ -2000,7 +2005,7 @@ function closeDetail() {
   selectedId = null;
   $("#net-detail").hidden = true;
   $("#net-list-view").inert = false;
-  const tr = id ? rows.get(id) : void 0;
+  const tr = id ? rows2.get(id) : void 0;
   tr?.querySelector(".row-open")?.focus({ preventScroll: false });
 }
 function step(dir) {
@@ -2022,7 +2027,7 @@ function asFetch(n) {
   if (n.reqBody?.text) init6.body = n.reqBody.text;
   return `await fetch(${JSON.stringify(n.url)}, ${JSON.stringify(init6, null, 2)});`;
 }
-function init4() {
+function init5() {
   input("#net-q").addEventListener("input", scheduleRefresh);
   $("#net-clear").addEventListener("click", () => {
     void send({ type: "clear:net" }).then(clear4);
@@ -2044,6 +2049,7 @@ function init4() {
     if (id) void openDetail(id);
   });
   const detail = $("#net-detail");
+  init4(detail, () => selectedId ? S.net.get(selectedId) : void 0);
   detail.addEventListener("click", (e) => {
     if (closest(e, '[data-act="back"]')) {
       closeDetail();
@@ -2051,19 +2057,14 @@ function init4() {
     }
     const n = selectedId ? S.net.get(selectedId) : void 0;
     if (!n) return;
-    if (closest(e, '[data-act="to-requests"]')) {
-      emit("to-requests", n);
-      emit("goto-tab", "requests");
-      return;
-    }
-    const req2 = closest(e, "[data-req]")?.dataset.req;
-    if (req2) {
-      void openDetail(req2);
+    const req = closest(e, "[data-req]")?.dataset.req;
+    if (req) {
+      void openDetail(req);
       return;
     }
     const errKey = closest(e, "[data-err-key]")?.dataset.errKey;
     if (errKey) {
-      openConsoleError(errKey);
+      openError2(errKey);
       return;
     }
     const tab = closest(e, "[data-tab]");
@@ -2110,614 +2111,17 @@ function init4() {
   on("settings-changed", scheduleRefresh);
   on("framework", scheduleRefresh);
 }
-var openConsoleError = () => {
+var openError2 = () => {
 };
 function onOpenError(fn) {
-  openConsoleError = fn;
+  openError2 = fn;
 }
 var failedCount = () => apiCalls().filter((n) => ["4xx", "5xx", "failed"].includes(statusClass(n))).length;
-var apiCount = () => rows.size;
+var apiCount = () => rows2.size;
 function showProblems() {
   scope = "problems";
   setChip($("#net-filter"), "problems");
   scheduleRefresh();
-}
-
-// src/shared/schema.ts
-var ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
-var pascal = (s) => {
-  const p = s.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
-  return /^\d/.test(p) ? `_${p}` : p || "Item";
-};
-var singular = (s) => /ies$/.test(s) ? s.replace(/ies$/, "y") : /(ss|us)$/.test(s) ? s : s.replace(/s$/, "");
-var validKey = (k) => /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
-function shapeOf(v) {
-  if (v === null) return { kind: "null" };
-  if (Array.isArray(v)) {
-    const items = v.map(shapeOf);
-    return { kind: "array", item: items.length ? items.reduce(merge) : { kind: "unknown" } };
-  }
-  switch (typeof v) {
-    case "string":
-      return { kind: ISO.test(v) && v.length > 9 ? "date" : "string" };
-    case "number":
-      return { kind: "number" };
-    case "boolean":
-      return { kind: "boolean" };
-    case "object": {
-      const props = /* @__PURE__ */ new Map();
-      for (const [k, x] of Object.entries(v)) props.set(k, { shape: shapeOf(x), optional: false });
-      return { kind: "object", props };
-    }
-    default:
-      return { kind: "unknown" };
-  }
-}
-var members = (s) => s.kind === "union" ? s.of : [s];
-var stringy = (k) => k === "string" || k === "date";
-function merge(a, b) {
-  const out = [];
-  for (const m of [...members(a), ...members(b)]) {
-    const i = out.findIndex((x) => x.kind === m.kind || stringy(x.kind) && stringy(m.kind));
-    const same = out[i];
-    if (!same) {
-      out.push(m);
-      continue;
-    }
-    if (same.kind === "date" && m.kind === "string") out[i] = { kind: "string" };
-    else if (same.kind === "array" && m.kind === "array") out[i] = { kind: "array", item: merge(same.item, m.item) };
-    else if (same.kind === "object" && m.kind === "object") {
-      const props = new Map(same.props);
-      for (const [k, p] of m.props) {
-        const q = props.get(k);
-        props.set(k, q ? { shape: merge(q.shape, p.shape), optional: q.optional || p.optional } : { shape: p.shape, optional: true });
-      }
-      for (const [k, q] of props) if (!m.props.has(k)) props.set(k, { ...q, optional: true });
-      out[i] = { kind: "object", props };
-    }
-  }
-  return out.length === 1 && out[0] ? out[0] : { kind: "union", of: out };
-}
-function toTypeScript(value, rootName2 = "Response", { dates: dates2 = "string", exportKw = true } = {}) {
-  const decls = [];
-  const used = /* @__PURE__ */ new Set();
-  const uniq = (n) => {
-    let x = n, i = 2;
-    while (used.has(x)) x = n + i++;
-    used.add(x);
-    return x;
-  };
-  const ex = exportKw ? "export " : "";
-  function typeOf(s, hint) {
-    switch (s.kind) {
-      case "date":
-        return dates2 === "Date" ? "Date" : "string";
-      case "array": {
-        const one = singular(hint);
-        const t = typeOf(s.item, pascal(one) === pascal(hint) ? `${hint}Item` : one);
-        return /[|&]/.test(t) && !t.startsWith("(") ? `(${t})[]` : `${t}[]`;
-      }
-      case "object":
-        return declare(s.props, hint);
-      case "union": {
-        const parts = [...new Set(s.of.filter((m) => m.kind !== "null").map((m) => typeOf(m, hint)))];
-        if (s.of.some((m) => m.kind === "null")) parts.push("null");
-        return parts.join(" | ");
-      }
-      default:
-        return s.kind;
-    }
-  }
-  function declare(props, hint) {
-    if (!props.size) return "Record<string, unknown>";
-    const name = uniq(pascal(hint));
-    const idx = decls.push(null) - 1;
-    const lines = [...props].map(([k, p]) => `  ${validKey(k)}${p.optional ? "?" : ""}: ${typeOf(p.shape, k)};`);
-    decls[idx] = `${ex}interface ${name} {
-${lines.join("\n")}
-}`;
-    return name;
-  }
-  const root = shapeOf(value);
-  const top = typeOf(root, rootName2);
-  const body = decls.filter((d) => d !== null).join("\n\n");
-  if (root.kind === "object" && top !== "Record<string, unknown>") return body;
-  return `${ex}type ${pascal(rootName2)} = ${top};${body ? `
-
-${body}` : ""}`;
-}
-function angularService({ method, url, hasBody, rootName: rootName2, isArrayRoot }) {
-  const m = method.toLowerCase();
-  const name = pascal(rootName2);
-  let path = url;
-  let base3 = "";
-  try {
-    const u = new URL(url);
-    path = u.pathname + u.search;
-    base3 = u.origin;
-  } catch {
-  }
-  const type = isArrayRoot ? `${name}[]` : name;
-  const call = hasBody && m !== "delete" ? `this.http.${m}<${type}>(\`\${this.base}${path}\`, body)` : `this.http.${m}<${type}>(\`\${this.base}${path}\`)`;
-  return `import { inject, Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-
-@Injectable({ providedIn: 'root' })
-export class ${name}Api {
-  private readonly http = inject(HttpClient);
-  private readonly base = '${base3}';
-
-  ${m}${name}(${hasBody ? "body: unknown" : ""}) {
-    return ${call};
-  }
-}`;
-}
-
-// src/panel/features/requests/requests.ts
-var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
-var newRow = (key = "", value = "", enabled = true) => ({ key, value, on: enabled });
-var blankAuth = () => ({ type: "none", token: "", user: "", pass: "", name: "X-API-Key" });
-var blankDraft = () => ({ method: "GET", url: "", params: [newRow()], headers: [newRow()], bodyType: "json", body: "", auth: blankAuth() });
-var isMethod = (m) => typeof m === "string" && METHODS.includes(m);
-var isRows = (v) => Array.isArray(v) && v.every((r) => typeof r === "object" && r !== null && typeof Reflect.get(r, "key") === "string" && typeof Reflect.get(r, "value") === "string");
-function readDraft(v) {
-  if (typeof v !== "object" || v === null) return null;
-  const d = blankDraft();
-  const get = (k) => Reflect.get(v, k);
-  const method = get("method"), url = get("url"), params = get("params"), headers = get("headers"), bodyType = get("bodyType"), body = get("body"), auth = get("auth");
-  if (isMethod(method)) d.method = method;
-  if (typeof url === "string") d.url = url;
-  if (isRows(params) && params.length) d.params = params;
-  if (isRows(headers) && headers.length) d.headers = headers;
-  if (bodyType === "none" || bodyType === "json" || bodyType === "text" || bodyType === "form") d.bodyType = bodyType;
-  if (typeof body === "string") d.body = body;
-  if (typeof auth === "object" && auth !== null) {
-    const t = Reflect.get(auth, "type");
-    if (t === "none" || t === "bearer" || t === "basic" || t === "key") d.auth.type = t;
-    for (const k of ["token", "user", "pass", "name"]) {
-      const x = Reflect.get(auth, k);
-      if (typeof x === "string") d.auth[k] = x;
-    }
-  }
-  return d;
-}
-async function load(key) {
-  try {
-    return (await chrome.storage.local.get(key))[key];
-  } catch {
-    return void 0;
-  }
-}
-var save = (key, value) => {
-  chrome.storage.local.set({ [key]: value }).catch(() => {
-  });
-};
-var req = blankDraft();
-var vars = "";
-var reqTab = "params";
-var res = null;
-var resTab = "body";
-var rootName = "Response";
-var nameEdited = false;
-var dates = "string";
-var history2 = [];
-function varMap() {
-  const m = /* @__PURE__ */ new Map();
-  for (const line of vars.split("\n")) {
-    const i = line.indexOf("=");
-    if (i > 0 && !line.trim().startsWith("#")) m.set(line.slice(0, i).trim(), line.slice(i + 1).trim());
-  }
-  return m;
-}
-var fill = (s) => {
-  const m = varMap();
-  return s.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (all, k) => m.get(k) ?? all);
-};
-var active = (rows2) => rows2.filter((r) => r.on && r.key.trim());
-function finalUrl() {
-  const raw = fill(req.url.trim());
-  if (!raw) return "";
-  let u;
-  try {
-    u = new URL(raw, S.tabUrl || void 0);
-  } catch {
-    return raw;
-  }
-  for (const p of active(req.params)) u.searchParams.append(fill(p.key), fill(p.value));
-  return u.toString();
-}
-function finalHeaders() {
-  const hd = new Headers();
-  const set = (k, v) => {
-    try {
-      hd.set(k, v);
-    } catch {
-    }
-  };
-  for (const r of active(req.headers)) set(fill(r.key), fill(r.value));
-  const a = req.auth;
-  if (a.type === "bearer" && a.token) set("Authorization", `Bearer ${fill(a.token)}`);
-  if (a.type === "basic") set("Authorization", `Basic ${btoa(`${fill(a.user)}:${fill(a.pass)}`)}`);
-  if (a.type === "key" && a.token) set(fill(a.name || "X-API-Key"), fill(a.token));
-  if (req.bodyType === "json" && !hd.has("Content-Type")) set("Content-Type", "application/json");
-  if (req.bodyType === "form" && !hd.has("Content-Type")) set("Content-Type", "application/x-www-form-urlencoded");
-  return hd;
-}
-function finalBody() {
-  if (req.method === "GET" || req.method === "HEAD" || req.bodyType === "none") return void 0;
-  const b = fill(req.body);
-  if (req.bodyType !== "form") return b || void 0;
-  const p = new URLSearchParams();
-  for (const line of b.split("\n")) {
-    const i = line.indexOf("=");
-    if (i > 0) p.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
-  }
-  return p.toString();
-}
-var looksJson = (t) => /^\s*[[{]/.test(t);
-function parseJson(text) {
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-}
-async function ensureAccess(url) {
-  let origin;
-  try {
-    origin = new URL(url).origin;
-  } catch {
-    return false;
-  }
-  const pattern = `${origin}/*`;
-  try {
-    if (await chrome.permissions.contains({ origins: [pattern] })) return true;
-    return await chrome.permissions.request({ origins: [pattern] });
-  } catch {
-    return true;
-  }
-}
-async function sendRequest() {
-  const url = finalUrl();
-  if (!url) {
-    showError("Enter a URL first.");
-    return;
-  }
-  if (!/^https?:\/\//i.test(url)) {
-    showError("The URL must start with http:// or https://, or be a path when a page is open.");
-    return;
-  }
-  if (!await ensureAccess(url)) {
-    showError("Access to this site was not granted, so the panel cannot call it from here.");
-    return;
-  }
-  const btn = $("#rq-send");
-  btn.disabled = true;
-  btn.textContent = "Sending\u2026";
-  const ctrl = new AbortController();
-  const timer2 = setTimeout(() => ctrl.abort(), 6e4);
-  const t0 = performance.now();
-  try {
-    const body = finalBody();
-    const r = await fetch(url, { method: req.method, headers: finalHeaders(), ...body !== void 0 ? { body } : {}, signal: ctrl.signal, credentials: "include", cache: "no-store" });
-    const buf = await r.arrayBuffer();
-    const ct = r.headers.get("content-type") ?? "";
-    const text = /image|font|octet|zip|pdf|video|audio/.test(ct) ? "" : new TextDecoder().decode(buf);
-    res = { status: r.status, statusText: r.statusText, time: performance.now() - t0, size: buf.byteLength, ct, text, headers: [...r.headers.entries()], binary: !text && buf.byteLength > 0 };
-    remember();
-  } catch (e) {
-    const aborted = e instanceof DOMException && e.name === "AbortError";
-    res = { error: aborted ? "Timed out after 60 s." : `${e instanceof Error ? e.message : String(e)}. The server may be down, the URL wrong, or the certificate invalid.` };
-  } finally {
-    clearTimeout(timer2);
-    btn.disabled = false;
-    btn.textContent = "Send";
-  }
-  resTab = "body";
-  renderResponse();
-}
-function showError(msg) {
-  res = { error: msg };
-  renderResponse();
-}
-var copyDraft = (d) => ({ ...d, params: d.params.map((r) => ({ ...r })), headers: d.headers.map((r) => ({ ...r })), auth: { ...d.auth } });
-function remember() {
-  const entry = copyDraft(req);
-  const sig = `${entry.method} ${entry.url}`;
-  history2 = [entry, ...history2.filter((x) => `${x.method} ${x.url}` !== sig)].slice(0, 15);
-  save("req:history", history2);
-  renderHistory();
-}
-var saveDraft = () => {
-  save("req:draft", req);
-};
-function kvTable(rows2, kind) {
-  return `<div class="kv-edit" data-kv="${kind}">${rows2.map((r, i) => `
-    <div class="kv-row">
-      <input type="checkbox" data-i="${i}" data-f="on" ${r.on ? "checked" : ""} aria-label="Enabled">
-      <input type="text" data-i="${i}" data-f="key" value="${esc(r.key)}" placeholder="${kind === "headers" ? "Header" : "Name"}" spellcheck="false" aria-label="Name">
-      <input type="text" data-i="${i}" data-f="value" value="${esc(r.value)}" placeholder="Value" spellcheck="false" aria-label="Value">
-      <button type="button" class="btn ghost tiny" data-del="${i}" aria-label="Remove">\xD7</button>
-    </div>`).join("")}
-    <button type="button" class="btn ghost small" data-add="${kind}">+ Add</button></div>`;
-}
-var option = (value, label, current) => `<option value="${value}" ${value === current ? "selected" : ""}>${label}</option>`;
-function renderRequest() {
-  const tabs = [
-    ["params", "Params", active(req.params).length],
-    ["headers", "Headers", active(req.headers).length],
-    ["body", "Body", req.bodyType !== "none" && req.body ? 1 : 0],
-    ["auth", "Auth", req.auth.type !== "none" ? 1 : 0],
-    ["vars", "Variables", varMap().size]
-  ];
-  let body = "";
-  if (reqTab === "params") body = kvTable(req.params, "params");
-  else if (reqTab === "headers") body = kvTable(req.headers, "headers");
-  else if (reqTab === "body") {
-    const noBody = req.method === "GET" || req.method === "HEAD";
-    body = `<div class="rq-line"><label for="rq-btype">Format</label>
-      <select id="rq-btype">${option("none", "None", req.bodyType)}${option("json", "JSON", req.bodyType)}${option("text", "Text", req.bodyType)}${option("form", "Form (key=value lines)", req.bodyType)}</select>
-      ${req.bodyType === "json" ? '<button type="button" class="btn ghost small" id="rq-fmt">Format JSON</button>' : ""}</div>
-      ${req.bodyType === "none" ? '<p class="help">This request has no body.</p>' : `<textarea id="rq-body" class="rq-text" rows="8" spellcheck="false" aria-label="Request body" placeholder="${req.bodyType === "json" ? "{ &quot;name&quot;: &quot;Ada&quot; }" : ""}">${esc(req.body)}</textarea>`}
-      ${noBody && req.bodyType !== "none" ? `<p class="help">${req.method} requests are sent without a body.</p>` : ""}`;
-  } else if (reqTab === "auth") {
-    const a = req.auth;
-    const field = (k, placeholder) => `<input type="text" class="rq-in" data-auth="${k}" value="${esc(a[k])}" placeholder="${placeholder}" spellcheck="false" aria-label="${placeholder}">`;
-    body = `<div class="rq-line"><label for="rq-atype">Type</label>
-      <select id="rq-atype">${option("none", "None", a.type)}${option("bearer", "Bearer token", a.type)}${option("basic", "Basic", a.type)}${option("key", "API key header", a.type)}</select></div>
-      ${a.type === "bearer" ? field("token", "Token or {{token}}") : ""}
-      ${a.type === "basic" ? field("user", "Username") + field("pass", "Password") : ""}
-      ${a.type === "key" ? field("name", "Header name") + field("token", "Key") : ""}
-      <p class="help">Saved in this browser only. Use test tokens.</p>`;
-  } else {
-    body = `<textarea id="rq-vars" class="rq-text" rows="6" spellcheck="false" aria-label="Variables" placeholder="api=http://localhost:3000&#10;token=eyJ\u2026">${esc(vars)}</textarea>
-      <p class="help">One <code>name=value</code> per line. Use them as <code>{{name}}</code> in the URL, headers, body and auth.</p>`;
-  }
-  $("#rq-sub").innerHTML = tabs.map(([k, l, n]) => `<button type="button" role="tab" data-rt="${k}" aria-selected="${k === reqTab}">${l}${n ? ` <span class="n">${n}</span>` : ""}</button>`).join("");
-  $("#rq-pane").innerHTML = body;
-  $("#rq-preview").textContent = finalUrl();
-}
-function renderHistory() {
-  $("#rq-history").innerHTML = `<option value="">Recent requests</option>${history2.map((x, i) => `<option value="${i}">${esc(x.method)} ${esc(x.url.replace(/^https?:\/\//, ""))}</option>`).join("")}`;
-}
-function bodyHtml(r) {
-  if (r.binary) return `<p class="help">Binary response (${esc(r.ct)}), ${fmtSize(r.size)}.</p>`;
-  if (!r.text) return '<p class="help">Empty response body.</p>';
-  const j = parseJson(r.text);
-  return j.ok ? `<div class="json-tree">${jsonTree(j.value)}</div>` : `<pre class="rq-raw">${esc(r.text.slice(0, 2e5))}</pre>${looksJson(r.text) ? `<p class="help">Not valid JSON: ${esc(j.error)}</p>` : ""}`;
-}
-function buildCode(r) {
-  const j = r.text ? parseJson(r.text) : null;
-  if (!j?.ok) return false;
-  r.ts = toTypeScript(j.value, rootName, { dates });
-  r.svc = angularService({ method: req.method, url: finalUrl(), hasBody: finalBody() !== void 0, rootName, isArrayRoot: Array.isArray(j.value) });
-  return true;
-}
-function interfaceHtml(r) {
-  if (!buildCode(r)) return '<p class="help">The interface is generated from a JSON response. This one is not JSON.</p>';
-  return `<div class="rq-line">
-      <label for="rq-root">Name</label><input id="rq-root" class="rq-in short" value="${esc(rootName)}" spellcheck="false">
-      <label for="rq-dates">Dates</label><select id="rq-dates">${option("string", "string", dates)}${option("Date", "Date", dates)}</select></div>
-    <div class="code-head"><span>TypeScript</span><span><button type="button" class="btn small" data-copy="ts">Copy interfaces</button><span role="status" class="saved"></span></span></div>
-    <pre class="rq-raw">${esc(r.ts ?? "")}</pre>
-    <div class="code-head"><span>Angular service</span><span><button type="button" class="btn small" data-copy="svc">Copy service</button><span role="status" class="saved"></span></span></div>
-    <pre class="rq-raw">${esc(r.svc ?? "")}</pre>
-    <p class="help">Fields missing from some array items are marked optional. Check <code>null</code> and union types against your API contract.</p>`;
-}
-var statusTone = (s) => s >= 500 ? "bad" : s >= 400 ? "warn" : s >= 300 ? "info" : "ok";
-function renderResponse() {
-  const box = $("#rq-res");
-  if (!res) {
-    box.innerHTML = '<p class="empty">Send a request to see the response here.</p>';
-    return;
-  }
-  if ("error" in res) {
-    box.innerHTML = `<div class="rq-err" role="alert">${esc(res.error)}</div>`;
-    return;
-  }
-  const r = res;
-  const tabs = [["body", "Body"], ["headers", `Headers <span class="n">${r.headers.length}</span>`], ["interface", "Interface"]];
-  const pane = resTab === "body" ? bodyHtml(r) : resTab === "headers" ? `<dl class="kv">${r.headers.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : interfaceHtml(r);
-  box.innerHTML = `
-    <div class="rq-status"><span class="st t-${statusTone(r.status)}">${r.status} ${esc(r.statusText)}</span>
-      <span>${fmtMs(r.time)}</span><span>${fmtSize(r.size)}</span>
-      ${r.ct ? `<span class="ct">${esc(r.ct.split(";")[0] ?? r.ct)}</span>` : ""}</div>
-    <div class="subtabs" role="tablist" aria-label="Response">${tabs.map(([k, l]) => `<button type="button" role="tab" data-st="${k}" aria-selected="${k === resTab}">${l}</button>`).join("")}</div>
-    <div class="rq-body">${pane}</div>
-    ${resTab === "body" && r.text ? '<div class="actions"><button type="button" class="btn small" data-copy="raw">Copy response</button><span role="status" class="saved"></span></div>' : ""}`;
-}
-function refreshInterface() {
-  if (!res || "error" in res || !buildCode(res)) return;
-  const [ts, svc] = $$(".rq-raw", $("#rq-res"));
-  if (ts) ts.textContent = res.ts ?? "";
-  if (svc) svc.textContent = res.svc ?? "";
-}
-function suggestName(url) {
-  try {
-    const seg = new URL(url).pathname.split("/").filter((s) => s && !/^\d+$/.test(s) && !/^v\d+$/.test(s) && s !== "api");
-    const w = (seg.at(-1) ?? "Response").replace(/\.\w+$/, "").replace(/[^A-Za-z0-9]+/g, " ").trim();
-    return w.split(" ").filter(Boolean).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("") || "Response";
-  } catch {
-    return "Response";
-  }
-}
-function syncTop() {
-  $("#rq-method").value = req.method;
-  $("#rq-url").value = req.url;
-}
-function reset2() {
-  res = null;
-  reqTab = "params";
-  nameEdited = false;
-  rootName = suggestName(req.url);
-  syncTop();
-  renderRequest();
-  renderResponse();
-  saveDraft();
-}
-function loadFrom(n) {
-  const ct = n.reqHeaders.find(([k]) => k.toLowerCase() === "content-type")?.[1] ?? "";
-  let url = n.url;
-  let params = [];
-  try {
-    const u = new URL(n.url);
-    params = [...u.searchParams].map(([k, v]) => newRow(k, v));
-    u.search = "";
-    url = u.toString();
-  } catch {
-  }
-  const text = n.reqBody?.text ?? "";
-  const bodyType = !text ? "none" : /json/.test(ct) || looksJson(text) ? "json" : /x-www-form/.test(ct) ? "form" : "text";
-  Object.assign(req, {
-    method: isMethod(n.method) ? n.method : "GET",
-    url,
-    params: [...params, newRow()],
-    headers: [...n.reqHeaders.map(([k, v]) => newRow(k, v)), newRow()],
-    bodyType,
-    body: bodyType === "form" ? text.split("&").map((p) => {
-      try {
-        return decodeURIComponent(p.replace(/\+/g, " "));
-      } catch {
-        return p;
-      }
-    }).join("\n") : text,
-    auth: blankAuth()
-  });
-  rootName = suggestName(url);
-  reset2();
-}
-async function init5() {
-  Object.assign(req, readDraft(await load("req:draft")) ?? blankDraft());
-  const v = await load("req:vars");
-  vars = typeof v === "string" ? v : "";
-  const h = await load("req:history");
-  history2 = Array.isArray(h) ? h.map(readDraft).filter((d) => d !== null) : [];
-  rootName = suggestName(req.url);
-  $("#rq-method").innerHTML = METHODS.map((m) => `<option>${m}</option>`).join("");
-  syncTop();
-  renderRequest();
-  renderHistory();
-  renderResponse();
-  $("#rq-method").addEventListener("change", (e) => {
-    const m = e.currentTarget.value;
-    if (isMethod(m)) req.method = m;
-    renderRequest();
-    saveDraft();
-  });
-  $("#rq-url").addEventListener("input", (e) => {
-    req.url = e.currentTarget.value;
-    if (!nameEdited) rootName = suggestName(fill(req.url));
-    $("#rq-preview").textContent = finalUrl();
-    saveDraft();
-  });
-  $("#rq-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    void sendRequest();
-  });
-  $("#rq-history").addEventListener("change", (e) => {
-    const sel = e.currentTarget;
-    const x = history2[Number(sel.value)];
-    if (sel.value !== "" && x) {
-      Object.assign(req, copyDraft(x));
-      rootName = suggestName(req.url);
-      reset2();
-    }
-    sel.value = "";
-  });
-  $("#rq-new").addEventListener("click", () => {
-    Object.assign(req, blankDraft());
-    reset2();
-  });
-  $("#rq-sub").addEventListener("click", (e) => {
-    const t = closest(e, "[data-rt]")?.dataset.rt;
-    if (t === "params" || t === "headers" || t === "body" || t === "auth" || t === "vars") {
-      reqTab = t;
-      renderRequest();
-    }
-  });
-  const pane = $("#rq-pane");
-  pane.addEventListener("input", (e) => {
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.dataset.f) {
-      const kind = t.closest("[data-kv]")?.dataset.kv;
-      const row = kind === "params" || kind === "headers" ? req[kind][Number(t.dataset.i)] : void 0;
-      if (row) {
-        if (t.dataset.f === "on") row.on = t.checked;
-        else if (t.dataset.f === "key") row.key = t.value;
-        else if (t.dataset.f === "value") row.value = t.value;
-      }
-    } else if (t instanceof HTMLTextAreaElement && t.id === "rq-body") req.body = t.value;
-    else if (t instanceof HTMLTextAreaElement && t.id === "rq-vars") {
-      vars = t.value;
-      save("req:vars", vars);
-    } else if (t instanceof HTMLInputElement) {
-      const k = t.dataset.auth;
-      if (k === "token" || k === "user" || k === "pass" || k === "name") req.auth[k] = t.value;
-    }
-    $("#rq-preview").textContent = finalUrl();
-    saveDraft();
-  });
-  pane.addEventListener("change", (e) => {
-    const t = e.target;
-    if (!(t instanceof HTMLSelectElement)) return;
-    if (t.id === "rq-btype" && (t.value === "none" || t.value === "json" || t.value === "text" || t.value === "form")) req.bodyType = t.value;
-    else if (t.id === "rq-atype" && (t.value === "none" || t.value === "bearer" || t.value === "basic" || t.value === "key")) req.auth.type = t.value;
-    else return;
-    renderRequest();
-    saveDraft();
-  });
-  pane.addEventListener("click", (e) => {
-    const add2 = closest(e, "[data-add]")?.dataset.add;
-    if (add2 === "params" || add2 === "headers") {
-      req[add2].push(newRow());
-      renderRequest();
-      $$('[data-f="key"]', pane).at(-1)?.focus();
-      return;
-    }
-    const del = closest(e, "[data-del]");
-    const kind = del?.closest("[data-kv]")?.dataset.kv;
-    if (del && (kind === "params" || kind === "headers")) {
-      req[kind].splice(Number(del.dataset.del), 1);
-      if (!req[kind].length) req[kind].push(newRow());
-      renderRequest();
-      saveDraft();
-      return;
-    }
-    if (closest(e, "#rq-fmt")) {
-      const j = parseJson(req.body);
-      if (j.ok) {
-        req.body = JSON.stringify(j.value, null, 2);
-        renderRequest();
-        saveDraft();
-      }
-    }
-  });
-  const out = $("#rq-res");
-  out.addEventListener("click", (e) => {
-    const t = closest(e, "[data-st]")?.dataset.st;
-    if (t === "body" || t === "headers" || t === "interface") {
-      resTab = t;
-      renderResponse();
-      return;
-    }
-    const c = closest(e, "[data-copy]");
-    if (!c || !res || "error" in res) return;
-    void copyText(c, c.dataset.copy === "ts" ? res.ts ?? "" : c.dataset.copy === "svc" ? res.svc ?? "" : res.text);
-  });
-  out.addEventListener("input", (e) => {
-    if (e.target instanceof HTMLInputElement && e.target.id === "rq-root") {
-      rootName = e.target.value.trim() || "Response";
-      nameEdited = true;
-      refreshInterface();
-    }
-  });
-  out.addEventListener("change", (e) => {
-    if (e.target instanceof HTMLSelectElement && e.target.id === "rq-dates") {
-      dates = e.target.value === "Date" ? "Date" : "string";
-      refreshInterface();
-    }
-  });
-  on("to-requests", loadFrom);
 }
 
 // src/panel/main.ts
@@ -2749,9 +2153,9 @@ function renderCounts() {
   $("#net-count").textContent = String(apiCount() || "");
   $("#net-fail").textContent = String(failN || "");
   $("#net-fail").title = failN ? `${failN} failed call${failN > 1 ? "s" : ""}` : "";
-  $("#con-count").textContent = String(total() || "");
-  $("#con-err").textContent = String(errN || "");
-  $("#con-err").title = errN ? `${errN} error${errN > 1 ? "s" : ""}` : "";
+  $("#err-warn").textContent = String(warningCount() || "");
+  $("#err-count").textContent = String(errN || "");
+  $("#err-count").title = errN ? `${errN} error${errN > 1 ? "s" : ""}` : "";
   const strip = [];
   if (errN) strip.push(`<button type="button" class="health bad" data-go="errors">${errN} error${errN > 1 ? "s" : ""}</button>`);
   if (failN) strip.push(`<button type="button" class="health bad" data-go="failed">${failN} failed API call${failN > 1 ? "s" : ""}</button>`);
@@ -2764,8 +2168,12 @@ on("errors-mapped", () => {
   if (S.selection) render();
 });
 function showErrors2() {
-  selectTab("console");
-  showErrors();
+  selectTab("errors");
+  showErrors("error");
+}
+function openError3(key) {
+  selectTab("errors");
+  openError(key);
 }
 on("goto-errors", showErrors2);
 $("#health").addEventListener("click", (e) => {
@@ -2783,8 +2191,8 @@ $("#health").addEventListener("click", (e) => {
       break;
   }
 });
-var TABS = ["console", "network", "clicks", "inspect", "requests"];
-var FIRST_TAB = "console";
+var TABS = ["clicks", "network", "errors", "inspect"];
+var FIRST_TAB = "clicks";
 function selectTab(name) {
   for (const t of TABS) {
     const tab = $(`#tab-${t}`), panel = $(`#panel-${t}`);
@@ -2954,7 +2362,6 @@ function resetView() {
   S.scripts = [];
   reset();
   clear4();
-  clear3();
   clear2();
   clear();
   setPicking(false);
@@ -2990,16 +2397,14 @@ async function connect() {
   setPicking(snap.picking);
   for (const n of snap.net) {
     S.net.set(n.id, n);
-    upsert(n);
+    upsert2(n);
   }
   for (const e of snap.errors) void add(e);
-  for (const m of snap.logs) addLog(m);
   S.clicks = snap.clicks;
   S.navs = snap.navs;
   S.logs = [...snap.logs];
   refresh();
   renderFramework();
-  $("#con-empty").innerHTML = hints();
   render();
 }
 chrome.runtime.onMessage.addListener((msg, sender) => {
@@ -3014,14 +2419,14 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       break;
     case "net:start":
       S.net.set(ev.payload.id, ev.payload);
-      upsert(ev.payload);
+      upsert2(ev.payload);
       refresh();
       break;
     case "net:end": {
       const n = S.net.get(ev.payload.id);
       if (n) {
         Object.assign(n, ev.payload);
-        upsert(n);
+        upsert2(n);
         refresh();
       }
       break;
@@ -3035,7 +2440,6 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       refresh();
       break;
     case "log":
-      addLog(ev.payload);
       S.logs.push(ev.payload);
       if (S.logs.length > 500) S.logs.shift();
       refresh();
@@ -3070,17 +2474,11 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) S.tabUrl = info.url;
   if (info.status === "complete") void connect();
 });
-init4();
+init5();
 init({ request: (id) => {
   void openDetail(id);
-}, error: (key) => {
-  selectTab("console");
-  openError(key);
-} });
-onOpenError((key) => {
-  selectTab("console");
-  openError(key);
-});
+}, error: openError3 });
+onOpenError(openError3);
 init2();
 init3(() => {
   void startPick();
@@ -3089,7 +2487,7 @@ void (async () => {
   const win = await chrome.windows.getCurrent();
   S.windowId = win.id ?? null;
   await loadSettings();
-  await init5();
+  await chrome.storage.local.remove(["req:draft", "req:vars", "req:history"]);
   await connect();
 })();
 //# sourceMappingURL=main.js.map

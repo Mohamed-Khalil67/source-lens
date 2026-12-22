@@ -161,5 +161,183 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
     await t.panel.evaluate(() => document.querySelector('#net-detail [data-act="back"]').click());
   });
 
+  // ───────────── the panel ─────────────
+  const click = (selector) => t.panel.evaluate((s) => document.querySelector(s).click(), selector);
+  const textOf = (selector) => t.panel.evaluate((s) => document.querySelector(s)?.textContent.replace(/\s+/g, ' ').trim() ?? '', selector);
+  const shown = (selector) => t.panel.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.checkVisibility()).map((e) => e.textContent.replace(/\s+/g, ' ').trim()), selector);
+  const call = (route, init) => t.page.evaluate(([r, i]) => fetch(`https://api.fixture.test${r}`, i).then((x) => x.text()).catch(String), [route, init]);
+  const openCall = async (pattern) => {
+    await click('#tab-network');
+    await t.until(`the row ${pattern}`, async () => (await rows()).some((r) => pattern.test(r)));
+    const i = (await rows()).findIndex((r) => pattern.test(r));
+    await t.panel.evaluate((n) => document.querySelectorAll('#net-rows .row-open')[n].click(), i);
+    await t.until('the call', () => t.panel.evaluate(() => !document.querySelector('#net-detail').hidden));
+  };
+  const back = () => click('#net-detail [data-act="back"]');
+
+  test('Alt+click and Pick open a disabled button', async () => {
+    await t.open('/');
+    const box = await t.page.locator('#soon').boundingBox();
+    const press = () => t.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const asked = new RegExp(`product-list\\.component\\.html&line=${lineOf(LIST_HTML, 'id="soon"')}&`);
+    t.opened.length = 0;
+    await t.page.keyboard.down('Alt');
+    await press();
+    await t.page.keyboard.up('Alt');
+    await t.until('the IDE request from Alt+click', () => t.opened.length > 0);
+    assert.match(t.opened[0], asked);
+
+    // Pick shows the element in the Inspect tab instead of opening the IDE.
+    await t.page.locator('h2').click({ modifiers: ['Alt'] });
+    await t.until('another selection', async () => /^h2/.test(await textOf('.dom-sum .cur')));
+    await click('#pick');
+    await t.until('picking', () => t.page.evaluate(() => document.documentElement.style.cursor === 'crosshair'));
+    await press();
+    await t.until('the template line in Inspect', async () => (await textOf('#tpl-code')).includes(`${LIST_HTML}:${lineOf(LIST_HTML, 'id="soon"')}`));
+    await t.until('picking to end', () => t.panel.evaluate(() => document.querySelector('#pick').getAttribute('aria-pressed') === 'false'));
+  });
+
+  test('every tab and control fits a narrow panel', async () => {
+    await t.open('/', { loggedIn: true });
+    await t.page.evaluate(() => { for (let i = 0; i < 25; i++) { console.error(`error ${i} ${'x'.repeat(200)}`); console.warn(`warning ${i}`); } });
+    await t.page.evaluate(() => Promise.all(Array.from({ length: 25 }, (_, i) => fetch(`https://api.fixture.test/status/500?i=${i}`))));
+    for (let i = 0; i < 12; i++) await t.page.locator('h2').click();
+    await t.until('two-digit counts', async () => (await textOf('#act-count')) === '12' && (await textOf('#net-fail')) === '25' && (await textOf('#err-warn')) === '25');
+    for (const width of [320, 360, 430]) {
+      await t.panel.setViewportSize({ width, height: 900 });
+      for (const tab of ['clicks', 'network', 'errors', 'inspect']) {
+        await click(`#tab-${tab}`);
+        const cut = await t.panel.evaluate(() => [...document.querySelectorAll('button, input, select')]
+          .filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.id || e.textContent.trim()));
+        assert.deepEqual(cut, [], `cut off at ${width}px on ${tab}`);
+        assert.ok(await t.panel.evaluate(() => [document.documentElement, document.querySelector('.panels')].every((e) => e.scrollWidth <= e.clientWidth)), `${tab} scrolls sideways at ${width}px`);
+      }
+    }
+    await t.panel.setViewportSize({ width: 430, height: 900 });
+  });
+
+  test('the four tabs work from the keyboard', async () => {
+    await t.panel.bringToFront();
+    await click('#tab-clicks');
+    await t.panel.locator('#tab-clicks').focus();
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      seen.push(await t.panel.evaluate(() => document.activeElement.id));
+      await t.panel.keyboard.press('ArrowRight');
+      await t.panel.keyboard.press('Enter');
+    }
+    await t.page.bringToFront();
+    assert.deepEqual(seen, ['tab-clicks', 'tab-network', 'tab-errors', 'tab-inspect']);
+  });
+
+  test('an uncaught error is explained, and warnings can be filtered', async () => {
+    await t.open('/');
+    await t.page.evaluate(() => { console.warn('careful'); console.log('not listed'); console.error('<img src=x onerror="window.pwned = 1">'); });
+    await t.page.evaluate(() => { for (let i = 0; i < 3; i++) console.error('again'); });
+    await t.until('the errors', async () => (await textOf('#err-count')) === '4');
+    await click('#tab-errors');
+    const all = await shown('#err-list .err-row summary');
+    assert.equal(all.length, 3);
+    assert.ok(all.some((r) => /^3 ?again/.test(r)), `no repeat count: ${all}`);
+    await click('#err-levels [data-value="warn"]');
+    assert.deepEqual((await shown('#err-list .err-row .err-text')), ['careful']);
+    await click('#err-levels [data-value="all"]');
+    await click('#err-list .err-row summary');
+    await t.until('the explanation', async () => /What this means/.test(await textOf('#err-list')));
+    await click('#err-clear');
+    await t.until('the empty state', () => t.panel.evaluate(() => document.querySelector('#err-empty').checkVisibility()));
+    assert.equal(await t.panel.evaluate(() => window.pwned), undefined);
+  });
+
+  test('a warning points at the app line that logged it, not at a wrapper', async () => {
+    await t.open('/');
+    await add().click();
+    await t.until('the line', async () => (await textOf('#err-list .err-src')) !== '');
+    assert.match(await textOf('#err-list .err-src'), new RegExp(`product-list\\.component\\.ts:${lineOf(LIST_TS, 'console.warn')}$`));
+  });
+
+  test('an error in a click opens in the Errors tab', async () => {
+    await t.open('/');
+    await t.page.evaluate(() => document.querySelector('h2').addEventListener('click', () => console.error('from the click'), { once: true }));
+    await t.page.locator('h2').click();
+    await card(/Error ?from the click/);
+    await click('#act-list [data-err-key]');
+    assert.equal(await t.panel.evaluate(() => document.querySelector('[role=tab][aria-selected=true]').id), 'tab-errors');
+    await t.until('the opened error', async () => /What this means/.test(await textOf('#err-list details[open]')));
+  });
+
+  test('failed calls say what to check, and server markup never runs', async () => {
+    await t.open('/');
+    for (const status of [204, 401, 404, 422, 500]) await call(`/status/${status}`);
+    await call('/down');
+    for (const what of ['401', '404', '422', '500', 'down']) {
+      await openCall(new RegExp(` ${what} `));
+      await t.until(`advice for ${what}`, async () => /What the backend is saying.*Check in/.test(await textOf('#net-detail')));
+      await back();
+    }
+    await click('#net-filter [data-value="problems"]');
+    await t.until('only failures', async () => { const r = await shown('#net-rows tr'); return r.length === 5 && !r.some((x) => x.includes('204')); });
+    await click('#net-filter [data-value="api"]');
+    assert.equal(await t.panel.evaluate(() => window.pwned), undefined);
+  });
+
+  test('a call gives types, an Angular service and a fetch to paste', async () => {
+    await t.open('/');
+    await call('/api/v1/products', { method: 'POST', body: '{"q":1}' });
+    await openCall(/^POST products/);
+    await click('#net-detail [data-tab="types"]');
+    await t.until('the types', async () => /interface Product/.test(await textOf('[data-types="ts"]')));
+    assert.match(await textOf('[data-types="svc"]'), /http\.post<.*body/);
+    await t.panel.locator('#ty-name').fill('Grocery');
+    assert.match(await textOf('[data-types="ts"]'), /interface Grocery/);
+    const copied = await t.panel.evaluate(() => {
+      let text = '';
+      navigator.clipboard.writeText = async (x) => { text = x; };
+      document.querySelector('#net-detail [data-copy="fetch"]').click();
+      return text;
+    });
+    assert.match(copied, /^await fetch\("https:\/\/api\.fixture\.test\/api\/v1\/products"/);
+    await back();
+  });
+
+  test('types for an answer that was cut say why they are missing', async () => {
+    await t.open('/');
+    await call('/big');
+    await openCall(/^GET big/);
+    await click('#net-detail [data-tab="types"]');
+    await t.until('the reason', async () => /over 200 KB/.test(await textOf('#net-detail .tab-body')));
+    await back();
+  });
+
+  test('a flood of logs says how many were skipped, even if nothing follows', async () => {
+    await t.open('/');
+    await t.page.evaluate(() => document.querySelector('h2').addEventListener('click', () => { for (let i = 0; i < 1000; i++) console.log(i); }, { once: true }));
+    await t.page.locator('h2').click();
+    await card(/Source Lens skipped 700 console messages/);
+  });
+
+  test('Inspect shows the component and layout problems, and survives a removed element', async () => {
+    await t.open('/');
+    await t.page.addStyleTag({ content: '#search { z-index: 5; position: static; }' });
+    await add().click({ modifiers: ['Alt'], position: { x: 3, y: 3 } });
+    await t.until('the component', async () => { const x = await textOf('#inspect'); return /ProductCard/.test(x) && /Inputs/.test(x) && /product-card\.component\.html:/.test(x); });
+    await t.page.locator('#search').click({ modifiers: ['Alt'] });
+    await t.until('the search button', async () => /#search/.test(await textOf('.dom-sum .cur')));
+    await click('#inspect [data-sub="layout"]');
+    assert.match(await textOf('#inspect'), /z-index: 5 has no effect/);
+    await click('#inspect [data-sub="component"]');
+    await t.page.evaluate(() => document.querySelector('#search').remove());
+    await click('.dom-node.ancestor'); // walking on from it still works
+    await t.until('the ancestor', async () => /^html/.test(await textOf('.dom-sum .cur')));
+  });
+
+  test('a reload empties the panel and reconnects', async () => {
+    await t.open('/');
+    await t.page.evaluate(() => console.error('before the reload'));
+    await t.until('the error', async () => (await textOf('#err-count')) === '1');
+    await t.page.reload({ waitUntil: 'networkidle' });
+    await t.until('an empty Errors tab', async () => (await textOf('#err-list')) === '' && /Angular/.test(await textOf('#fw')));
+  });
+
   test('neither the app nor the panel threw', () => { assert.deepEqual(t.errors, []); });
 });

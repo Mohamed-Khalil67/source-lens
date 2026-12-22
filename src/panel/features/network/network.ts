@@ -12,6 +12,7 @@ import { fileLink } from '../../core/editor';
 import { fmtMs, fmtSize, jsonTree } from '../../core/format';
 import { send } from '../../core/rpc';
 import { S } from '../../core/state';
+import * as types from './types';
 
 type StatusClass = '2xx' | '3xx' | '4xx' | '5xx' | 'failed' | 'aborted' | 'pending';
 
@@ -249,6 +250,7 @@ export function clear(): void {
   S.net.clear();
   defCache.clear(); // a reload can move lines
   siteCache.clear();
+  types.clear();
   dupCounts.clear();
   for (const tr of rows.values()) tr.remove();
   rows.clear();
@@ -353,9 +355,9 @@ function emptyText(): string {
 }
 
 // ───────────── detail (drill-down over the list) ─────────────
-// Three tabs, not six: the code that made the call, what went out, what came back.
-type DetailTab = 'initiator' | 'request' | 'response';
-const isDetailTab = (v: string | undefined): v is DetailTab => v === 'initiator' || v === 'request' || v === 'response';
+// The code that made the call, what went out, what came back, and types for it.
+type DetailTab = 'initiator' | 'request' | 'response' | 'types';
+const isDetailTab = (v: string | undefined): v is DetailTab => v === 'initiator' || v === 'request' || v === 'response' || v === 'types';
 let detailTab: DetailTab = 'request';
 
 function prettyBody(b: Body | null | undefined, headers: Header[] | undefined): string {
@@ -419,7 +421,7 @@ async function meaningHtml(n: NetEntry): Promise<string> {
   const sent = isTransfer(n) ? 'Sent by the server' : ah ? `Sent with ${ah} header` : 'Sent without auth header';
   const resp = n.status == null ? 'Waiting…' : n.status === 0 ? 'No response' : `${n.status} ${m.title}`;
 
-  // JS errors in the 3 s before this request started (listed in the Console tab).
+  // JS errors in the 3 s before this request started (listed in the Errors tab).
   const before = [...S.errors.values()].filter((e) => e.kind !== 'http' && e.kind !== 'warn' && e.first <= n.start && n.start - e.first < 3000);
   const isOk = tone === 'ok';
   const quiet = isOk && !front.length && !msg && !before.length;
@@ -446,7 +448,9 @@ async function meaningHtml(n: NetEntry): Promise<string> {
 function tabsFor(n: NetEntry): [DetailTab, string][] {
   // A transfer-cache entry has no browser call stack, so no Code tab.
   const tabs: [DetailTab, string][] = isTransfer(n) ? [] : [['initiator', 'Code']];
-  return [...tabs, ['request', 'Request'], ['response', 'Response']];
+  tabs.push(['request', 'Request'], ['response', 'Response']);
+  if (types.hasTypes(n)) tabs.push(['types', 'Types']);
+  return tabs;
 }
 
 async function tabBody(n: NetEntry, tab: DetailTab): Promise<string> {
@@ -475,6 +479,7 @@ async function tabBody(n: NetEntry, tab: DetailTab): Promise<string> {
         ${prettyBody(n.resBody, n.resHeaders)}`}
         <h4>Response headers</h4>${headerList(n.resHeaders)}`;
     }
+    case 'types': return types.typesHtml(n);
     case 'initiator':
       return codeTab(n);
   }
@@ -533,7 +538,7 @@ async function renderDetail(id: string, keepTab = false): Promise<void> {
       </div>
       <div class="tab-body" role="tabpanel">${body}</div>
       <div class="actions">
-        <button type="button" class="btn small" data-act="to-requests">Open in Requests</button>
+        <button type="button" class="btn small" data-copy="fetch" title="Paste it in the browser console (F12) to send the call again">Copy as fetch</button>
         <button type="button" class="btn small" data-copy="curl">Copy as cURL</button>
         <button type="button" class="btn small" data-copy="response">Copy response</button>
         <span role="status" class="saved"></span>
@@ -613,15 +618,15 @@ export function init(): void {
   });
 
   const detail = $('#net-detail');
+  types.init(detail, () => (selectedId ? S.net.get(selectedId) : undefined));
   detail.addEventListener('click', (e) => {
     if (closest(e, '[data-act="back"]')) { closeDetail(); return; }
     const n = selectedId ? S.net.get(selectedId) : undefined;
     if (!n) return;
-    if (closest(e, '[data-act="to-requests"]')) { emit('to-requests', n); emit('goto-tab', 'requests'); return; }
     const req = closest(e, '[data-req]')?.dataset.req;
     if (req) { void openDetail(req); return; }
     const errKey = closest(e, '[data-err-key]')?.dataset.errKey;
-    if (errKey) { openConsoleError(errKey); return; }
+    if (errKey) { openError(errKey); return; }
     const tab = closest(e, '[data-tab]');
     const t = tab?.dataset.tab;
     if (tab && isDetailTab(t)) {
@@ -662,8 +667,8 @@ export function init(): void {
   on('framework', scheduleRefresh);
 }
 
-let openConsoleError: (key: string) => void = () => {};
-export function onOpenError(fn: (key: string) => void): void { openConsoleError = fn; }
+let openError: (key: string) => void = () => {};
+export function onOpenError(fn: (key: string) => void): void { openError = fn; }
 
 // For the health strip.
 export const failedCount = (): number => apiCalls().filter((n) => ['4xx', '5xx', 'failed'].includes(statusClass(n))).length;

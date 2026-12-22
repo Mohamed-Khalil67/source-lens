@@ -58,49 +58,41 @@
 
   <div class="tabs">
     <div class="tablist" focusgroup="tablist nomemory" aria-label="Source Lens views">
-      <button type="button" role="tab" id="tab-console" aria-selected="true" focusgroupstart>Console <span class="count" id="con-count"></span> <span class="count bad" id="con-err"></span></button>
+      <button type="button" role="tab" id="tab-clicks" aria-selected="true" focusgroupstart>Clicks <span class="count" id="act-count"></span></button>
       <button type="button" role="tab" id="tab-network">Network <span class="count" id="net-count"></span> <span class="count bad" id="net-fail"></span></button>
-      <button type="button" role="tab" id="tab-clicks">Clicks <span class="count" id="act-count"></span></button>
-    <button type="button" role="tab" id="tab-inspect">Inspect</button>
-      <button type="button" role="tab" id="tab-requests">Requests</button>
+      <button type="button" role="tab" id="tab-errors">Errors <span class="count" id="err-warn" title="Warnings"></span> <span class="count bad" id="err-count"></span></button>
+      <button type="button" role="tab" id="tab-inspect">Inspect</button>
     </div>
 
     <main class="panels">
-      <section role="tabpanel" id="panel-clicks" aria-labelledby="tab-clicks" hidden>
-    <div class="wrap">
-      <div class="typebar"><p class="note" id="act-note" hidden>What followed each click, linked by timing only. Reports hide query values; check console text before sharing.</p><button type="button" class="btn ghost small" id="act-clear">Clear</button></div>
-      <div id="act-list"></div>
-      <p class="empty" id="act-empty">Click something in your app. Each click appears here with its template line and what followed: page changes, requests, errors and console messages.</p>
-    </div>
-  </section>
+      <section role="tabpanel" id="panel-clicks" aria-labelledby="tab-clicks">
+        <div class="wrap">
+          <div class="typebar"><p class="note" id="act-note" hidden>What followed each click, linked by timing only. Reports hide query values; check console text before sharing.</p><button type="button" class="btn ghost small" id="act-clear">Clear</button></div>
+          <div id="act-list"></div>
+          <p class="empty" id="act-empty">Click something in your app. Each click appears here with its template line and what followed: page changes, requests, errors and console messages.</p>
+        </div>
+      </section>
 
-  <section role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" hidden>
+      <section role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" hidden>
         <div class="wrap" id="inspect"></div>
       </section>
 
-      <section role="tabpanel" id="panel-console" aria-labelledby="tab-console">
-        <div class="console">
-          <div class="con-bar">
-            <div class="typebar" id="con-levels" role="group" aria-label="Filter by level">
-              <button type="button" data-value="all" aria-pressed="true">All<span class="n"></span></button>
+      <section role="tabpanel" id="panel-errors" aria-labelledby="tab-errors" hidden>
+        <div class="errors">
+          <div class="err-bar">
+            <div class="typebar" id="err-levels" role="group" aria-label="Filter by level">
+              <button type="button" data-value="all" aria-pressed="true">All</button>
               <button type="button" data-value="error" aria-pressed="false">Errors <span class="n"></span></button>
               <button type="button" data-value="warn" aria-pressed="false">Warnings <span class="n"></span></button>
-              <button type="button" data-value="info" aria-pressed="false">Info <span class="n"></span></button>
-              <button type="button" data-value="log" aria-pressed="false">Logs <span class="n"></span></button>
             </div>
             <div class="toolbar">
-              <input type="search" id="con-q" placeholder="Filter messages" aria-label="Filter console messages">
-              <button type="button" class="btn ghost small" id="con-clear" title="Clear (Ctrl+L)">Clear</button>
+              <input type="search" id="err-q" placeholder="Filter errors" aria-label="Filter errors and warnings">
+              <button type="button" class="btn ghost small" id="err-clear">Clear</button>
             </div>
           </div>
-          <div id="con-list" class="con-list" role="log" aria-label="Console messages"></div>
-          <p class="empty con-empty" id="con-empty"></p>
-          <p class="empty" id="con-nomatch" hidden>Nothing matches this filter.</p>
-          <form id="con-form" class="con-form">
-            <span class="con-prompt" aria-hidden="true">›</span>
-            <textarea id="con-input" rows="1" spellcheck="false" autocomplete="off" aria-label="Run JavaScript in the page" placeholder="Run JavaScript, e.g. document.title"></textarea>
-            <button type="submit" class="btn small">Run</button>
-          </form>
+          <div id="err-list" class="err-list" role="log" aria-label="Errors and warnings"></div>
+          <p class="empty" id="err-empty">Errors and warnings from your app show up here, with what they mean and the line that caused them. For other messages, use the browser console (F12).</p>
+          <p class="empty" id="err-nomatch" hidden>Nothing matches this filter.</p>
         </div>
       </section>
 
@@ -124,25 +116,6 @@
             <p class="empty" id="net-nomatch" hidden>Nothing matches these filters.</p>
           </div>
           <div id="net-detail" class="net-detail" hidden></div>
-        </div>
-      </section>
-
-      <section role="tabpanel" id="panel-requests" aria-labelledby="tab-requests" hidden>
-        <div class="wrap requests">
-          <div class="rq-top">
-            <select id="rq-history" aria-label="Recent requests"></select>
-            <button type="button" class="btn ghost small" id="rq-new">New</button>
-          </div>
-          <form id="rq-form" class="rq-bar">
-            <select id="rq-method" aria-label="Method"></select>
-            <input id="rq-url" type="text" spellcheck="false" autocomplete="off" aria-label="URL" placeholder="{{api}}/products?page=1 or https://…">
-            <button type="submit" class="btn primary" id="rq-send">Send</button>
-          </form>
-          <p class="rq-preview" id="rq-preview" aria-live="polite"></p>
-          <div class="subtabs" id="rq-sub" role="tablist" aria-label="Request"></div>
-          <div id="rq-pane" class="rq-pane"></div>
-          <h3 class="rq-h">Response</h3>
-          <div id="rq-res"></div>
         </div>
       </section>
     </main>

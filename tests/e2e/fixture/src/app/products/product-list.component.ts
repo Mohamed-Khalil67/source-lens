@@ -24,6 +24,7 @@ export class ProductList {
 
   protected onAddToCart(id: string): void {
     if (!this.auth.isLoggedIn()) {
+      console.warn('[cart] sign in first');
       this.router.navigate(['/login']);
       return;
     }

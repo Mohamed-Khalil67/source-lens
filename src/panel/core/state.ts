@@ -22,7 +22,7 @@ export const S = {
   errors: new Map<string, PanelError>(),
   clicks: [] as ClickEntry[],
   navs: [] as NavEntry[],
-  logs: [] as LogMsg[], // for the Clicks tab; the Console keeps its own view
+  logs: [] as LogMsg[], // for the Clicks tab
   selection: null as Selection | null,
   settings: { root: '', roots: {}, editor: 'vscode', idePort: 63342, apiBase: '' } as Settings,
   picking: false,

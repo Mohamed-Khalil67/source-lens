@@ -93,7 +93,7 @@ function cleanSource(source: string, sourceRoot?: string): string {
 }
 
 export const isLibrary = (file: string): boolean =>
-  /node_modules|\/@angular\/|\/rxjs\/|zone\.js|\/vite\/deps\/|\/@fs\/|polyfills|webpack\/|\(webpack\)|vite\/dist/.test(file);
+  /node_modules|\/@angular\/|\/rxjs\/|zone\.js|\/vite\/deps\/|\/@fs\/|\/@vite\/|polyfills|webpack\/|\(webpack\)|vite\/dist/.test(file);
 
 // Original source text for a project file (e.g. "src/app/foo.ts"), looked up in
 // the source maps of the given scripts. Uses `sourcesContent`, which Angular dev
