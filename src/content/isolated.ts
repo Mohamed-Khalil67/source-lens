@@ -206,7 +206,12 @@ declare global { interface Window { __feLensBridge?: boolean } }
   function elementDesc(el: Element): ElementDesc {
     const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
     const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? '';
-    return { tag: el.localName, id: el.id, classes: [...el.classList].filter((c) => !c.startsWith('ng-')), attrs, text: ownText };
+    const classesOf = (n: Element): string[] => [...n.classList].filter((c) => !c.startsWith('ng-'));
+    const ancestors: { tag: string; classes: string[] }[] = [];
+    for (let n = el.parentElement; n && n !== document.body && ancestors.length < 8; n = n.parentElement) {
+      ancestors.push({ tag: n.localName, classes: classesOf(n) });
+    }
+    return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors };
   }
 
   function inspect(el: Element): Selection {
@@ -248,7 +253,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
     const owner = fw.elementIsHost ? fw.chain[1] : fw.chain[0];
     if (!owner?.file) return null;
     const loc = await templateLocation(owner.file, pageScriptUrls(), elementDesc(el));
-    if (loc && loc.score >= 3) return `${loc.file}:${loc.line}`;
+    if (loc) return `${loc.file}:${loc.line}${loc.exact ? '' : ' (approximate)'}`;
     return `${owner.file}:${owner.line ?? 1} (component class)`;
   });
 
@@ -261,24 +266,26 @@ declare global { interface Window { __feLensBridge?: boolean } }
   }
 
   // Alt+click: open the element's template line in the IDE, from the page itself.
-  // A line that only matched by tag is a guess (INV-3): then the component's
-  // class is opened instead, and the toast says so.
+  // A line that isn't certain is called approximate (INV-3). With no line at all
+  // the component's class is opened instead, and the toast says so.
   async function jumpTo(el: Element): Promise<void> {
     const fw = (rpc('inspect', el) as InspectResult | null) ?? { chain: [] };
     const owner = fw.elementIsHost ? fw.chain[1] : fw.chain[0];
     const desc = elementDesc(el);
     if (!owner?.file) { picker.toast(noSourceReason(fw, desc.tag), 'warn'); return; }
     const loc = await templateLocation(owner.file, pageScriptUrls(), desc);
-    const exact = !!loc && loc.score >= 3;
-    const file = exact ? loc.file : owner.file;
-    const line = exact ? loc.line : owner.line ?? 1;
+    const file = loc?.file ?? owner.file;
+    const line = loc?.line ?? owner.line ?? 1;
     const req: OpenInIdeRequest = { type: 'open-in-ide', file, line, col: 1 };
     const res = (await chrome.runtime.sendMessage(req).catch(() => null)) as OpenInIdeResult | null;
     if (!res) { picker.toast('Source Lens could not reach the extension. Reload the page and try again.', 'bad'); return; }
     if (!res.ok) { picker.toast(res.reason, 'bad'); return; }
-    if (exact) picker.toast(`Opened ${file}:${line} in ${res.editor}`, 'ok');
-    else if (loc) picker.toast(`Matched <${desc.tag}> only by tag, so this is the component class. Opened ${file}:${line} in ${res.editor}`, 'warn');
-    else picker.toast(`Template line for <${desc.tag}> not found. Opened the component class ${file}:${line} in ${res.editor}`, 'warn');
+    const done = res.confirmed ? `Opened ${file}:${line} in ${res.editor}` : `Sent ${file}:${line} to ${res.editor}, not confirmed`;
+    // WebStorm normally answers, so silence from it is worth a warning.
+    const unsure = !res.confirmed && res.editor === 'WebStorm';
+    if (!loc) picker.toast(`Template line for <${desc.tag}> not found, so this is the component class. ${done}`, 'warn');
+    else if (!loc.exact) picker.toast(`Approximate line. ${done}`, 'warn');
+    else picker.toast(done, unsure ? 'warn' : 'ok');
   }
 
   function pick(): void {

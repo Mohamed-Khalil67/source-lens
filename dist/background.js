@@ -63,7 +63,7 @@ async function openInIde(tab, req) {
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const name = EDITOR_NAME[s.editor];
   if (s.editor === "webstorm" && await webstormHttp(s.idePort, resolved.path, req.line, req.col)) {
-    return { ok: true, editor: name };
+    return { ok: true, editor: name, confirmed: true };
   }
   const url = ideUrl(s.editor, resolved.path, req.line, req.col);
   try {
@@ -71,7 +71,7 @@ async function openInIde(tab, req) {
   } catch {
     return { ok: false, reason: `Chrome couldn't open ${name}. Is it installed, and is its URL handler registered?` };
   }
-  return { ok: true, editor: name };
+  return { ok: true, editor: name, confirmed: false };
 }
 
 // src/background/index.ts

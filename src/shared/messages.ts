@@ -135,7 +135,10 @@ export interface RuleOut {
 }
 export type CssAnalysis = { box: BoxModel; warnings: LayoutWarning[]; rules: RuleOut[] } | { error: string };
 
-export interface ElementDesc { tag: string; id: string; classes: string[]; attrs: string[]; text: string }
+export interface ElementDesc {
+  tag: string; id: string; classes: string[]; attrs: string[]; text: string;
+  ancestors?: { tag: string; classes: string[] }[]; // parent first
+}
 
 // One element in the DOM tree, as the Inspect tab lists it. `path` is the chain
 // of child indices from <html>, the same shape `select:path` takes.
@@ -264,4 +267,4 @@ export type ResponseOf<T extends PanelRequest> = PanelRpc[T['type']]['res'];
 // service worker checks it against the project folder before opening anything.
 // `tabId` is set by the side panel, which has no tab of its own; the page sends none.
 export interface OpenInIdeRequest { type: 'open-in-ide'; file: string; line: number; col: number; tabId?: number }
-export type OpenInIdeResult = { ok: true; editor: string } | { ok: false; reason: string };
+export type OpenInIdeResult = { ok: true; editor: string; confirmed: boolean } | { ok: false; reason: string };

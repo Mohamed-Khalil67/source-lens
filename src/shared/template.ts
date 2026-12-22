@@ -3,26 +3,160 @@
 import type { ElementDesc } from './messages';
 import { findSource } from './sourcemap';
 
-// Score each template line by how well it matches the element's tag, id,
-// classes and attributes; return the best line (1-based). A score under 3
-// means only the tag matched: callers should treat that as a guess.
-export function findTemplateLine(text: string, desc: ElementDesc): { line: number; score: number } | null {
+// A small Angular template reader: enough to know every element's line, static
+// classes and attributes, and parent. No dependency, so it can ship in the
+// content script.
+interface TplNode {
+  tag: string; line: number; id: string; classes: string[]; boundClass: boolean;
+  attrs: string[]; text: string; dynamicText: boolean; parent: TplNode | null;
+}
+
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+const BLOCK = /^@(else\s+if|if|else|for|empty|switch|case|default|defer|placeholder|loading|error)\b/;
+
+// Index just past the `)` that closes the `(` at `open`, skipping strings.
+function afterParen(s: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    const c = s.charAt(i);
+    if (c === '"' || c === "'" || c === '`') { const end = s.indexOf(c, i + 1); i = end < 0 ? s.length : end; }
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i + 1;
+  }
+  return s.length;
+}
+
+// Where the markup is: the whole file, or the inline `template:` of a .ts file.
+function templateRange(text: string): [number, number] {
+  if (text.trimStart().startsWith('<')) return [0, text.length];
+  const m = /\btemplate\s*:\s*`/.exec(text);
+  if (!m) return [0, text.length];
+  const start = m.index + m[0].length;
+  const end = text.indexOf('`', start);
+  return [start, end < 0 ? text.length : end];
+}
+
+export function parseTemplate(text: string): TplNode[] {
+  const [start, end] = templateRange(text);
+  const src = text.slice(0, end);
+  const nodes: TplNode[] = [];
+  const stack: TplNode[] = [];
+  let line = 1;
+  let counted = 0;
+  const lineAt = (i: number): number => {
+    for (; counted < i; counted++) if (src.charAt(counted) === '\n') line++;
+    return line;
+  };
+  const skipTo = (from: number, mark: string): number => {
+    const i = src.indexOf(mark, from);
+    return i < 0 ? src.length : i + mark.length;
+  };
+  const addText = (s: string): void => {
+    const top = stack.at(-1);
+    if (top) top.text += s;
+  };
+  for (let i = start; i < src.length;) {
+    const rest = src.slice(i, i + 40);
+    if (rest.startsWith('<!--')) { i = skipTo(i + 4, '-->'); continue; }
+    if (rest.startsWith('{{')) {
+      const top = stack.at(-1);
+      if (top) top.dynamicText = true;
+      i = skipTo(i + 2, '}}');
+      continue;
+    }
+    const close = /^<\/([A-Za-z][\w:-]*)/.exec(rest);
+    if (close) {
+      const at = stack.map((n) => n.tag).lastIndexOf((close[1] ?? '').toLowerCase());
+      if (at >= 0) stack.length = at;
+      i = skipTo(i, '>');
+      continue;
+    }
+    const open = /^<([A-Za-z][\w:-]*)/.exec(rest);
+    if (open) {
+      const node: TplNode = {
+        tag: (open[1] ?? '').toLowerCase(), line: lineAt(i), id: '', classes: [], boundClass: false,
+        attrs: [], text: '', dynamicText: false, parent: stack.at(-1) ?? null,
+      };
+      const attr = /\s*([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/y;
+      let j = i + open[0].length;
+      for (;;) {
+        attr.lastIndex = j;
+        const m = attr.exec(src);
+        if (!m) break;
+        j = attr.lastIndex;
+        const name = (m[1] ?? '').toLowerCase();
+        const value = m[2] ?? m[3] ?? m[4] ?? '';
+        if (name === 'class') node.classes = value.split(/\s+/).filter((c) => c && !c.includes('{{'));
+        else if (name === 'id') node.id = value;
+        else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
+        else if (!/^[[(*#@]|^(style|i18n)/.test(name)) node.attrs.push(name);
+      }
+      const tail = /\s*(\/?)>/y;
+      tail.lastIndex = j;
+      const t = tail.exec(src);
+      i = t ? tail.lastIndex : j + 1;
+      nodes.push(node);
+      if (!t?.[1] && !VOID.has(node.tag)) stack.push(node);
+      continue;
+    }
+    const block = BLOCK.exec(rest);
+    if (block) {
+      let j = i + block[0].length;
+      while (/\s/.test(src.charAt(j))) j++;
+      i = src.charAt(j) === '(' ? afterParen(src, j) : j;
+      continue;
+    }
+    if (rest.startsWith('@let ')) { i = skipTo(i, ';'); continue; }
+    const c = src.charAt(i);
+    if (c !== '{' && c !== '}') addText(c);
+    i++;
+  }
+  return nodes;
+}
+
+const squash = (s: string): string => s.replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const isWrapper = (tag: string): boolean => tag === 'ng-container' || tag === 'ng-template' || tag === 'ng-content';
+
+function scoreNode(node: TplNode, desc: ElementDesc): { score: number; missing: number } {
+  let score = 1;
+  let missing = 0;
+  if (node.id) score += desc.id === node.id ? 6 : -6;
+  for (const c of node.classes) {
+    if (desc.classes.includes(c)) score += 2;
+    else { score -= 3; missing++; }
+  }
+  // Classes the template doesn't explain count slightly against a line.
+  if (!node.boundClass) score -= desc.classes.filter((c) => !node.classes.includes(c)).length * 0.25;
+  for (const a of node.attrs) score += desc.attrs.includes(a) ? 1 : -1;
+  const own = squash(node.text);
+  // Bound text ({{ }}) says nothing; fixed text must agree.
+  if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;
+  // Same parents, as far up as this template goes.
+  let parent = node.parent;
+  for (const dom of desc.ancestors ?? []) {
+    while (parent && isWrapper(parent.tag)) parent = parent.parent;
+    if (!parent) break;
+    if (parent.tag !== dom.tag) { score -= 2; break; }
+    const hit = parent.classes.filter((c) => dom.classes.includes(c)).length;
+    score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit);
+    parent = parent.parent;
+  }
+  return { score, missing };
+}
+
+// The template line that best explains the element (1-based). `exact` is false
+// when another line explains it about as well, or the best one doesn't fit:
+// callers must then say the jump is approximate (INV-3).
+export function findTemplateLine(text: string, desc: ElementDesc): { line: number; score: number; exact: boolean } | null {
   if (!text || !desc.tag) return null;
-  const lines = text.split('\n');
-  const tagRe = new RegExp(`<${desc.tag.replace(/-/g, '\\-')}(?=[\\s>/]|$)`, 'i');
-  let best: { line: number; score: number } | null = null;
-  lines.forEach((l, i) => {
-    if (!tagRe.test(l)) return;
-    // Attributes may continue on following lines: look at the opening tag text.
-    const chunk = lines.slice(i, i + 8).join(' ').split(/>(?![^"]*")/)[0] ?? '';
-    let score = 1;
-    if (desc.id && chunk.includes(`id="${desc.id}"`)) score += 6;
-    for (const c of desc.classes) if (new RegExp(`[\\s"'.]${c.replace(/[.*+?^${}()|[\]\\:/]/g, '\\$&')}(?=[\\s"'])`).test(chunk)) score += 2;
-    for (const a of desc.attrs) if (chunk.includes(a)) score += 1;
-    if (desc.text && lines.slice(i, i + 4).join(' ').includes(desc.text.slice(0, 20))) score += 3;
-    if (!best || score > best.score) best = { line: i + 1, score };
-  });
-  return best;
+  const ranked = parseTemplate(text)
+    .filter((n) => n.tag === desc.tag)
+    .map((n) => ({ line: n.line, ...scoreNode(n, desc) }))
+    .sort((a, b) => b.score - a.score || a.line - b.line);
+  const [best, next] = ranked;
+  if (!best) return null;
+  const rival = next && next.line !== best.line ? next.score : -Infinity;
+  return { line: best.line, score: best.score, exact: best.missing === 0 && best.score - rival >= 1 };
 }
 
 // Template for a component: an external .html next to the .ts, or the inline
@@ -36,7 +170,7 @@ export async function templateFor(tsFile: string, scripts: string[]): Promise<{ 
   return { file: tsFile, text: ts, inline: true };
 }
 
-export interface TemplateLocation { file: string; line: number; score: number }
+export interface TemplateLocation { file: string; line: number; exact: boolean }
 
 // Where in its component's template the element was created, or null when
 // the template can't be found or no line matches the element at all.
@@ -44,5 +178,5 @@ export async function templateLocation(ownerFile: string, scripts: string[], des
   const tpl = await templateFor(ownerFile, scripts);
   if (!tpl) return null;
   const hit = findTemplateLine(tpl.text, desc);
-  return hit ? { file: tpl.file, line: hit.line, score: hit.score } : null;
+  return hit ? { file: tpl.file, line: hit.line, exact: hit.exact } : null;
 }

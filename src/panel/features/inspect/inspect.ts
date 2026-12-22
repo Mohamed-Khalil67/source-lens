@@ -101,7 +101,7 @@ async function loadCode(sel: Selection): Promise<void> {
     box.innerHTML = `<p class="note">Couldn't match &lt;${esc(sel.desc.tag)}&gt; to a line in ${fileLink(tpl.file, 1)}. It may be created by a child component or a directive.</p>`;
     return;
   }
-  const label = `${tpl.file}:${hit.line}${hit.score < 3 ? ' (best guess)' : ''}`;
+  const label = `${tpl.file}:${hit.line}${hit.exact ? '' : ' (approximate)'}`;
   box.innerHTML = snippetHtml(tpl.file, tpl.text, hit.line, { before: 2, after: 3, tone: 'focus', label });
 }
 

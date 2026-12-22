@@ -256,6 +256,7 @@ async function openInEditor(file, line, col) {
     return;
   }
   openSettings();
+  $("#ide-status").dataset.tone = "bad";
   $("#ide-status").textContent = res2?.reason ?? "Source Lens could not reach the extension. Reload the page and try again.";
 }
 document.addEventListener("click", (e) => {
@@ -332,22 +333,156 @@ function jsonTree(value, key = null, depth = 0) {
 }
 
 // src/shared/template.ts
+var VOID = /* @__PURE__ */ new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+var BLOCK = /^@(else\s+if|if|else|for|empty|switch|case|default|defer|placeholder|loading|error)\b/;
+function afterParen(s, open) {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    const c = s.charAt(i);
+    if (c === '"' || c === "'" || c === "`") {
+      const end = s.indexOf(c, i + 1);
+      i = end < 0 ? s.length : end;
+    } else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return i + 1;
+  }
+  return s.length;
+}
+function templateRange(text) {
+  if (text.trimStart().startsWith("<")) return [0, text.length];
+  const m = /\btemplate\s*:\s*`/.exec(text);
+  if (!m) return [0, text.length];
+  const start = m.index + m[0].length;
+  const end = text.indexOf("`", start);
+  return [start, end < 0 ? text.length : end];
+}
+function parseTemplate(text) {
+  const [start, end] = templateRange(text);
+  const src = text.slice(0, end);
+  const nodes = [];
+  const stack = [];
+  let line = 1;
+  let counted = 0;
+  const lineAt = (i) => {
+    for (; counted < i; counted++) if (src.charAt(counted) === "\n") line++;
+    return line;
+  };
+  const skipTo = (from, mark) => {
+    const i = src.indexOf(mark, from);
+    return i < 0 ? src.length : i + mark.length;
+  };
+  const addText = (s) => {
+    const top = stack.at(-1);
+    if (top) top.text += s;
+  };
+  for (let i = start; i < src.length; ) {
+    const rest = src.slice(i, i + 40);
+    if (rest.startsWith("<!--")) {
+      i = skipTo(i + 4, "-->");
+      continue;
+    }
+    if (rest.startsWith("{{")) {
+      const top = stack.at(-1);
+      if (top) top.dynamicText = true;
+      i = skipTo(i + 2, "}}");
+      continue;
+    }
+    const close = /^<\/([A-Za-z][\w:-]*)/.exec(rest);
+    if (close) {
+      const at = stack.map((n) => n.tag).lastIndexOf((close[1] ?? "").toLowerCase());
+      if (at >= 0) stack.length = at;
+      i = skipTo(i, ">");
+      continue;
+    }
+    const open = /^<([A-Za-z][\w:-]*)/.exec(rest);
+    if (open) {
+      const node = {
+        tag: (open[1] ?? "").toLowerCase(),
+        line: lineAt(i),
+        id: "",
+        classes: [],
+        boundClass: false,
+        attrs: [],
+        text: "",
+        dynamicText: false,
+        parent: stack.at(-1) ?? null
+      };
+      const attr = /\s*([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/y;
+      let j = i + open[0].length;
+      for (; ; ) {
+        attr.lastIndex = j;
+        const m = attr.exec(src);
+        if (!m) break;
+        j = attr.lastIndex;
+        const name = (m[1] ?? "").toLowerCase();
+        const value = m[2] ?? m[3] ?? m[4] ?? "";
+        if (name === "class") node.classes = value.split(/\s+/).filter((c2) => c2 && !c2.includes("{{"));
+        else if (name === "id") node.id = value;
+        else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
+        else if (!/^[[(*#@]|^(style|i18n)/.test(name)) node.attrs.push(name);
+      }
+      const tail = /\s*(\/?)>/y;
+      tail.lastIndex = j;
+      const t = tail.exec(src);
+      i = t ? tail.lastIndex : j + 1;
+      nodes.push(node);
+      if (!t?.[1] && !VOID.has(node.tag)) stack.push(node);
+      continue;
+    }
+    const block = BLOCK.exec(rest);
+    if (block) {
+      let j = i + block[0].length;
+      while (/\s/.test(src.charAt(j))) j++;
+      i = src.charAt(j) === "(" ? afterParen(src, j) : j;
+      continue;
+    }
+    if (rest.startsWith("@let ")) {
+      i = skipTo(i, ";");
+      continue;
+    }
+    const c = src.charAt(i);
+    if (c !== "{" && c !== "}") addText(c);
+    i++;
+  }
+  return nodes;
+}
+var squash = (s) => s.replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+var isWrapper = (tag) => tag === "ng-container" || tag === "ng-template" || tag === "ng-content";
+function scoreNode(node, desc) {
+  let score = 1;
+  let missing = 0;
+  if (node.id) score += desc.id === node.id ? 6 : -6;
+  for (const c of node.classes) {
+    if (desc.classes.includes(c)) score += 2;
+    else {
+      score -= 3;
+      missing++;
+    }
+  }
+  if (!node.boundClass) score -= desc.classes.filter((c) => !node.classes.includes(c)).length * 0.25;
+  for (const a of node.attrs) score += desc.attrs.includes(a) ? 1 : -1;
+  const own = squash(node.text);
+  if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;
+  let parent = node.parent;
+  for (const dom of desc.ancestors ?? []) {
+    while (parent && isWrapper(parent.tag)) parent = parent.parent;
+    if (!parent) break;
+    if (parent.tag !== dom.tag) {
+      score -= 2;
+      break;
+    }
+    const hit = parent.classes.filter((c) => dom.classes.includes(c)).length;
+    score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit);
+    parent = parent.parent;
+  }
+  return { score, missing };
+}
 function findTemplateLine(text, desc) {
   if (!text || !desc.tag) return null;
-  const lines = text.split("\n");
-  const tagRe = new RegExp(`<${desc.tag.replace(/-/g, "\\-")}(?=[\\s>/]|$)`, "i");
-  let best = null;
-  lines.forEach((l, i) => {
-    if (!tagRe.test(l)) return;
-    const chunk = lines.slice(i, i + 8).join(" ").split(/>(?![^"]*")/)[0] ?? "";
-    let score = 1;
-    if (desc.id && chunk.includes(`id="${desc.id}"`)) score += 6;
-    for (const c of desc.classes) if (new RegExp(`[\\s"'.]${c.replace(/[.*+?^${}()|[\]\\:/]/g, "\\$&")}(?=[\\s"'])`).test(chunk)) score += 2;
-    for (const a of desc.attrs) if (chunk.includes(a)) score += 1;
-    if (desc.text && lines.slice(i, i + 4).join(" ").includes(desc.text.slice(0, 20))) score += 3;
-    if (!best || score > best.score) best = { line: i + 1, score };
-  });
-  return best;
+  const ranked = parseTemplate(text).filter((n) => n.tag === desc.tag).map((n) => ({ line: n.line, ...scoreNode(n, desc) })).sort((a, b) => b.score - a.score || a.line - b.line);
+  const [best, next] = ranked;
+  if (!best) return null;
+  const rival = next && next.line !== best.line ? next.score : -Infinity;
+  return { line: best.line, score: best.score, exact: best.missing === 0 && best.score - rival >= 1 };
 }
 async function templateFor(tsFile, scripts) {
   const htmlFile = tsFile.replace(/\.ts$/, ".html");
@@ -820,7 +955,7 @@ async function loadCode(sel) {
     box.innerHTML = `<p class="note">Couldn't match &lt;${esc(sel.desc.tag)}&gt; to a line in ${fileLink(tpl.file, 1)}. It may be created by a child component or a directive.</p>`;
     return;
   }
-  const label = `${tpl.file}:${hit.line}${hit.score < 3 ? " (best guess)" : ""}`;
+  const label = `${tpl.file}:${hit.line}${hit.exact ? "" : " (approximate)"}`;
   box.innerHTML = snippetHtml(tpl.file, tpl.text, hit.line, { before: 2, after: 3, tone: "focus", label });
 }
 function boxHtml(b) {
@@ -2434,6 +2569,7 @@ $("#ide-test").addEventListener("click", () => {
   void (async () => {
     readSettingsForm();
     const status = $("#ide-status");
+    delete status.dataset.tone;
     if (S.settings.editor !== "webstorm") {
       status.textContent = `${S.settings.editor} opens through its own URL; no port needed.`;
       return;
@@ -2441,6 +2577,7 @@ $("#ide-test").addEventListener("click", () => {
     status.textContent = "Checking\u2026";
     const dir = S.settings.root.replaceAll("\\", "/").replace(/\/$/, "");
     const ok = await openViaIde(dir ? `${dir}/package.json` : "package.json", 1, 1);
+    if (!ok) status.dataset.tone = "bad";
     status.textContent = ok ? "WebStorm answered \u2014 links will open there." : `No answer on port ${S.settings.idePort}. Is WebStorm running, with "Allow unsigned requests" on?`;
   })();
 });

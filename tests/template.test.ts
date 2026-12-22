@@ -7,15 +7,34 @@ const HTML = `<div class="card">
   <button>Other</button>
 </div>`;
 
-test('an element matched by id and class scores above the tag-only guess', () => {
-  const hit = findTemplateLine(HTML, { tag: 'button', id: 'b', classes: ['add'], attrs: [], text: 'Add' });
-  assert.deepEqual(hit, { line: 2, score: 1 + 6 + 2 + 3 });
+const el = (over: Partial<Parameters<typeof findTemplateLine>[1]>) => ({ tag: 'button', id: '', classes: [], attrs: [], text: '', ...over });
+
+test('an element matched by id and class is exact', () => {
+  const hit = findTemplateLine(HTML, el({ id: 'b', classes: ['add'], text: 'Add' }));
+  assert.equal(hit?.line, 2);
+  assert.equal(hit?.exact, true);
 });
 
-test('a tag-only match scores 1, below the exact threshold of 3', () => {
-  const hit = findTemplateLine(HTML, { tag: 'button', id: '', classes: [], attrs: [], text: '' });
-  assert.ok(hit);
-  assert.equal(hit.score, 1);
+test('two lines that explain an element equally well are approximate', () => {
+  assert.equal(findTemplateLine('<i class="a"></i>\n<i class="a"></i>', el({ tag: 'i', classes: ['a'] }))?.exact, false);
+});
+
+test('classes on later lines do not leak into an earlier tag', () => {
+  const text = '<div class="mb-2 flex">\n  <span class="text-xs">{{ a }}</span>\n</div>\n<div class="flex justify-between">\n  <span class="text-lg font-bold">{{ b }}</span>\n</div>';
+  assert.equal(findTemplateLine(text, el({ tag: 'span', classes: ['text-lg', 'font-bold'] }))?.line, 5);
+  assert.equal(findTemplateLine(text, el({ tag: 'div', classes: ['flex', 'justify-between'] }))?.line, 4);
+});
+
+test('a loop row is not mistaken for a fixed link with the same words', () => {
+  const text = '<nav>\n  @for (l of links; track l.path) {\n    <a class="top" [routerLink]="l.path">{{ l.label }}</a>\n  }\n</nav>\n<div>\n  <a class="side" routerLink="/p">Shop</a>\n</div>';
+  const hit = findTemplateLine(text, el({ tag: 'a', classes: ['top'], text: 'Shop', ancestors: [{ tag: 'nav', classes: [] }] }));
+  assert.equal(hit?.line, 3);
+  assert.equal(hit?.exact, true);
+});
+
+test('control flow conditions and inline templates are read correctly', () => {
+  assert.equal(findTemplateLine('@if (a<b && f(")")) {\n  <p>x</p>\n}', el({ tag: 'p', text: 'x' }))?.line, 2);
+  assert.equal(findTemplateLine('const x: Array<p> = [];\n@Component({\n  template: `\n    <p>hi</p>`,\n})', el({ tag: 'p', text: 'hi' }))?.line, 4);
 });
 
 test('no matching tag gives null', () => {

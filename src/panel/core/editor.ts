@@ -70,6 +70,7 @@ export async function openInEditor(file: string, line: number, col: number): Pro
   if (res?.ok) return;
   if (res && /project folder/.test(res.reason)) { needsRoot(); return; }
   openSettings();
+  $('#ide-status').dataset.tone = 'bad';
   $('#ide-status').textContent = res?.reason ?? 'Source Lens could not reach the extension. Reload the page and try again.';
 }
 

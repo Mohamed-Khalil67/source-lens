@@ -170,11 +170,13 @@ $('#ide-test').addEventListener('click', () => {
   void (async () => {
     readSettingsForm();
     const status = $('#ide-status');
+    delete status.dataset.tone;
     if (S.settings.editor !== 'webstorm') { status.textContent = `${S.settings.editor} opens through its own URL; no port needed.`; return; }
     status.textContent = 'Checking…';
     // WebStorm takes a path relative to its open project, so a missing folder is fine here.
     const dir = S.settings.root.replaceAll('\\', '/').replace(/\/$/, '');
     const ok = await openViaIde(dir ? `${dir}/package.json` : 'package.json', 1, 1);
+    if (!ok) status.dataset.tone = 'bad';
     status.textContent = ok
       ? 'WebStorm answered — links will open there.'
       : `No answer on port ${S.settings.idePort}. Is WebStorm running, with "Allow unsigned requests" on?`;

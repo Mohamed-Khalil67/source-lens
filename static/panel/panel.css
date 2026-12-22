@@ -122,6 +122,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .help { margin: 4px 0 0; color: var(--ink-3); font-size: 12px; }
 .row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .saved { color: var(--ok); font-size: 12px; }
+.saved[data-tone="bad"] { color: var(--bad); }
 
 /* ── main tabs ── */
 .tabs { display: grid; grid-template-rows: auto 1fr; min-height: 0; }

@@ -83,22 +83,156 @@
   }
 
   // src/shared/template.ts
+  var VOID = /* @__PURE__ */ new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+  var BLOCK = /^@(else\s+if|if|else|for|empty|switch|case|default|defer|placeholder|loading|error)\b/;
+  function afterParen(s, open) {
+    let depth = 0;
+    for (let i = open; i < s.length; i++) {
+      const c = s.charAt(i);
+      if (c === '"' || c === "'" || c === "`") {
+        const end = s.indexOf(c, i + 1);
+        i = end < 0 ? s.length : end;
+      } else if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) return i + 1;
+    }
+    return s.length;
+  }
+  function templateRange(text) {
+    if (text.trimStart().startsWith("<")) return [0, text.length];
+    const m = /\btemplate\s*:\s*`/.exec(text);
+    if (!m) return [0, text.length];
+    const start2 = m.index + m[0].length;
+    const end = text.indexOf("`", start2);
+    return [start2, end < 0 ? text.length : end];
+  }
+  function parseTemplate(text) {
+    const [start2, end] = templateRange(text);
+    const src = text.slice(0, end);
+    const nodes = [];
+    const stack = [];
+    let line = 1;
+    let counted = 0;
+    const lineAt = (i) => {
+      for (; counted < i; counted++) if (src.charAt(counted) === "\n") line++;
+      return line;
+    };
+    const skipTo = (from, mark) => {
+      const i = src.indexOf(mark, from);
+      return i < 0 ? src.length : i + mark.length;
+    };
+    const addText = (s) => {
+      const top = stack.at(-1);
+      if (top) top.text += s;
+    };
+    for (let i = start2; i < src.length; ) {
+      const rest = src.slice(i, i + 40);
+      if (rest.startsWith("<!--")) {
+        i = skipTo(i + 4, "-->");
+        continue;
+      }
+      if (rest.startsWith("{{")) {
+        const top = stack.at(-1);
+        if (top) top.dynamicText = true;
+        i = skipTo(i + 2, "}}");
+        continue;
+      }
+      const close = /^<\/([A-Za-z][\w:-]*)/.exec(rest);
+      if (close) {
+        const at = stack.map((n) => n.tag).lastIndexOf((close[1] ?? "").toLowerCase());
+        if (at >= 0) stack.length = at;
+        i = skipTo(i, ">");
+        continue;
+      }
+      const open = /^<([A-Za-z][\w:-]*)/.exec(rest);
+      if (open) {
+        const node = {
+          tag: (open[1] ?? "").toLowerCase(),
+          line: lineAt(i),
+          id: "",
+          classes: [],
+          boundClass: false,
+          attrs: [],
+          text: "",
+          dynamicText: false,
+          parent: stack.at(-1) ?? null
+        };
+        const attr = /\s*([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/y;
+        let j = i + open[0].length;
+        for (; ; ) {
+          attr.lastIndex = j;
+          const m = attr.exec(src);
+          if (!m) break;
+          j = attr.lastIndex;
+          const name = (m[1] ?? "").toLowerCase();
+          const value = m[2] ?? m[3] ?? m[4] ?? "";
+          if (name === "class") node.classes = value.split(/\s+/).filter((c2) => c2 && !c2.includes("{{"));
+          else if (name === "id") node.id = value;
+          else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
+          else if (!/^[[(*#@]|^(style|i18n)/.test(name)) node.attrs.push(name);
+        }
+        const tail = /\s*(\/?)>/y;
+        tail.lastIndex = j;
+        const t = tail.exec(src);
+        i = t ? tail.lastIndex : j + 1;
+        nodes.push(node);
+        if (!t?.[1] && !VOID.has(node.tag)) stack.push(node);
+        continue;
+      }
+      const block = BLOCK.exec(rest);
+      if (block) {
+        let j = i + block[0].length;
+        while (/\s/.test(src.charAt(j))) j++;
+        i = src.charAt(j) === "(" ? afterParen(src, j) : j;
+        continue;
+      }
+      if (rest.startsWith("@let ")) {
+        i = skipTo(i, ";");
+        continue;
+      }
+      const c = src.charAt(i);
+      if (c !== "{" && c !== "}") addText(c);
+      i++;
+    }
+    return nodes;
+  }
+  var squash = (s) => s.replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  var isWrapper = (tag) => tag === "ng-container" || tag === "ng-template" || tag === "ng-content";
+  function scoreNode(node, desc) {
+    let score = 1;
+    let missing = 0;
+    if (node.id) score += desc.id === node.id ? 6 : -6;
+    for (const c of node.classes) {
+      if (desc.classes.includes(c)) score += 2;
+      else {
+        score -= 3;
+        missing++;
+      }
+    }
+    if (!node.boundClass) score -= desc.classes.filter((c) => !node.classes.includes(c)).length * 0.25;
+    for (const a of node.attrs) score += desc.attrs.includes(a) ? 1 : -1;
+    const own = squash(node.text);
+    if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;
+    let parent = node.parent;
+    for (const dom of desc.ancestors ?? []) {
+      while (parent && isWrapper(parent.tag)) parent = parent.parent;
+      if (!parent) break;
+      if (parent.tag !== dom.tag) {
+        score -= 2;
+        break;
+      }
+      const hit = parent.classes.filter((c) => dom.classes.includes(c)).length;
+      score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit);
+      parent = parent.parent;
+    }
+    return { score, missing };
+  }
   function findTemplateLine(text, desc) {
     if (!text || !desc.tag) return null;
-    const lines = text.split("\n");
-    const tagRe = new RegExp(`<${desc.tag.replace(/-/g, "\\-")}(?=[\\s>/]|$)`, "i");
-    let best = null;
-    lines.forEach((l, i) => {
-      if (!tagRe.test(l)) return;
-      const chunk = lines.slice(i, i + 8).join(" ").split(/>(?![^"]*")/)[0] ?? "";
-      let score = 1;
-      if (desc.id && chunk.includes(`id="${desc.id}"`)) score += 6;
-      for (const c of desc.classes) if (new RegExp(`[\\s"'.]${c.replace(/[.*+?^${}()|[\]\\:/]/g, "\\$&")}(?=[\\s"'])`).test(chunk)) score += 2;
-      for (const a of desc.attrs) if (chunk.includes(a)) score += 1;
-      if (desc.text && lines.slice(i, i + 4).join(" ").includes(desc.text.slice(0, 20))) score += 3;
-      if (!best || score > best.score) best = { line: i + 1, score };
-    });
-    return best;
+    const ranked = parseTemplate(text).filter((n) => n.tag === desc.tag).map((n) => ({ line: n.line, ...scoreNode(n, desc) })).sort((a, b) => b.score - a.score || a.line - b.line);
+    const [best, next] = ranked;
+    if (!best) return null;
+    const rival = next && next.line !== best.line ? next.score : -Infinity;
+    return { line: best.line, score: best.score, exact: best.missing === 0 && best.score - rival >= 1 };
   }
   async function templateFor(tsFile, scripts) {
     const htmlFile = tsFile.replace(/\.ts$/, ".html");
@@ -112,7 +246,7 @@
     const tpl = await templateFor(ownerFile, scripts);
     if (!tpl) return null;
     const hit = findTemplateLine(tpl.text, desc);
-    return hit ? { file: tpl.file, line: hit.line, score: hit.score } : null;
+    return hit ? { file: tpl.file, line: hit.line, exact: hit.exact } : null;
   }
 
   // src/content/css-inspect.ts
@@ -1058,7 +1192,12 @@
     function elementDesc(el) {
       const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
       const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? "";
-      return { tag: el.localName, id: el.id, classes: [...el.classList].filter((c) => !c.startsWith("ng-")), attrs, text: ownText };
+      const classesOf = (n) => [...n.classList].filter((c) => !c.startsWith("ng-"));
+      const ancestors = [];
+      for (let n = el.parentElement; n && n !== document.body && ancestors.length < 8; n = n.parentElement) {
+        ancestors.push({ tag: n.localName, classes: classesOf(n) });
+      }
+      return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors };
     }
     function inspect(el) {
       const fw = rpc("inspect", el) ?? { chain: [] };
@@ -1092,7 +1231,7 @@
       const owner = fw.elementIsHost ? fw.chain[1] : fw.chain[0];
       if (!owner?.file) return null;
       const loc = await templateLocation(owner.file, pageScriptUrls(), elementDesc(el));
-      if (loc && loc.score >= 3) return `${loc.file}:${loc.line}`;
+      if (loc) return `${loc.file}:${loc.line}${loc.exact ? "" : " (approximate)"}`;
       return `${owner.file}:${owner.line ?? 1} (component class)`;
     });
     function noSourceReason(fw, tag) {
@@ -1110,9 +1249,8 @@
         return;
       }
       const loc = await templateLocation(owner.file, pageScriptUrls(), desc);
-      const exact = !!loc && loc.score >= 3;
-      const file = exact ? loc.file : owner.file;
-      const line = exact ? loc.line : owner.line ?? 1;
+      const file = loc?.file ?? owner.file;
+      const line = loc?.line ?? owner.line ?? 1;
       const req = { type: "open-in-ide", file, line, col: 1 };
       const res = await chrome.runtime.sendMessage(req).catch(() => null);
       if (!res) {
@@ -1123,9 +1261,11 @@
         toast(res.reason, "bad");
         return;
       }
-      if (exact) toast(`Opened ${file}:${line} in ${res.editor}`, "ok");
-      else if (loc) toast(`Matched <${desc.tag}> only by tag, so this is the component class. Opened ${file}:${line} in ${res.editor}`, "warn");
-      else toast(`Template line for <${desc.tag}> not found. Opened the component class ${file}:${line} in ${res.editor}`, "warn");
+      const done = res.confirmed ? `Opened ${file}:${line} in ${res.editor}` : `Sent ${file}:${line} to ${res.editor}, not confirmed`;
+      const unsure = !res.confirmed && res.editor === "WebStorm";
+      if (!loc) toast(`Template line for <${desc.tag}> not found, so this is the component class. ${done}`, "warn");
+      else if (!loc.exact) toast(`Approximate line. ${done}`, "warn");
+      else toast(done, unsure ? "warn" : "ok");
     }
     function pick() {
       start((el) => toPanel({ evt: "selection", payload: inspect(el) }));
