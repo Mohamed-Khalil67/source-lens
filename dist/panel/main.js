@@ -418,7 +418,7 @@ function parseTemplate(text) {
         if (name === "class") node.classes = value.split(/\s+/).filter((c2) => c2 && !c2.includes("{{"));
         else if (name === "id") node.id = value;
         else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
-        else if (!/^[[(*#@]|^(style|i18n)/.test(name)) node.attrs.push(name);
+        else if (!/^[[(*#@]|^(style|i18n)/.test(name)) node.attrs.push([name, value]);
       }
       const tail = /\s*(\/?)>/y;
       tail.lastIndex = j;
@@ -445,7 +445,7 @@ function parseTemplate(text) {
   }
   return nodes;
 }
-var squash = (s) => s.replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+var squash = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 var isWrapper = (tag) => tag === "ng-container" || tag === "ng-template" || tag === "ng-content";
 function scoreNode(node, desc) {
   let score = 1;
@@ -459,7 +459,15 @@ function scoreNode(node, desc) {
     }
   }
   if (!node.boundClass) score -= desc.classes.filter((c) => !node.classes.includes(c)).length * 0.25;
-  for (const a of node.attrs) score += desc.attrs.includes(a) ? 1 : -1;
+  for (const [name, value] of node.attrs) {
+    if (!desc.attrs.includes(name)) {
+      score -= 1;
+      continue;
+    }
+    score += 1;
+    const dom = desc.values?.[name];
+    if (dom !== void 0 && value && !value.includes("{{")) score += squash(value) === squash(dom) ? 1 : -2;
+  }
   const own = squash(node.text);
   if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;
   let parent = node.parent;

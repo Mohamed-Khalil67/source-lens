@@ -8,7 +8,7 @@ import { findSource } from './sourcemap';
 // content script.
 interface TplNode {
   tag: string; line: number; id: string; classes: string[]; boundClass: boolean;
-  attrs: string[]; text: string; dynamicText: boolean; parent: TplNode | null;
+  attrs: [name: string, value: string][]; text: string; dynamicText: boolean; parent: TplNode | null;
 }
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
@@ -89,7 +89,7 @@ export function parseTemplate(text: string): TplNode[] {
         if (name === 'class') node.classes = value.split(/\s+/).filter((c) => c && !c.includes('{{'));
         else if (name === 'id') node.id = value;
         else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
-        else if (!/^[[(*#@]|^(style|i18n)/.test(name)) node.attrs.push(name);
+        else if (!/^[[(*#@]|^(style|i18n)/.test(name)) node.attrs.push([name, value]);
       }
       const tail = /\s*(\/?)>/y;
       tail.lastIndex = j;
@@ -114,7 +114,7 @@ export function parseTemplate(text: string): TplNode[] {
   return nodes;
 }
 
-const squash = (s: string): string => s.replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const squash = (s: string): string => s.replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const isWrapper = (tag: string): boolean => tag === 'ng-container' || tag === 'ng-template' || tag === 'ng-content';
 
 function scoreNode(node: TplNode, desc: ElementDesc): { score: number; missing: number } {
@@ -127,7 +127,13 @@ function scoreNode(node: TplNode, desc: ElementDesc): { score: number; missing: 
   }
   // Classes the template doesn't explain count slightly against a line.
   if (!node.boundClass) score -= desc.classes.filter((c) => !node.classes.includes(c)).length * 0.25;
-  for (const a of node.attrs) score += desc.attrs.includes(a) ? 1 : -1;
+  // Fixed values tell look-alikes apart (two links that differ only in href).
+  for (const [name, value] of node.attrs) {
+    if (!desc.attrs.includes(name)) { score -= 1; continue; }
+    score += 1;
+    const dom = desc.values?.[name];
+    if (dom !== undefined && value && !value.includes('{{')) score += squash(value) === squash(dom) ? 1 : -2;
+  }
   const own = squash(node.text);
   // Bound text ({{ }}) says nothing; fixed text must agree.
   if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;

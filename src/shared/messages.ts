@@ -138,6 +138,7 @@ export type CssAnalysis = { box: BoxModel; warnings: LayoutWarning[]; rules: Rul
 export interface ElementDesc {
   tag: string; id: string; classes: string[]; attrs: string[]; text: string;
   ancestors?: { tag: string; classes: string[] }[]; // parent first
+  values?: Record<string, string>; // attribute name → value
 }
 
 // One element in the DOM tree, as the Inspect tab lists it. `path` is the chain

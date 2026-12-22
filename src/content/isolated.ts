@@ -211,7 +211,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
     for (let n = el.parentElement; n && n !== document.body && ancestors.length < 8; n = n.parentElement) {
       ancestors.push({ tag: n.localName, classes: classesOf(n) });
     }
-    return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors };
+    return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors, values: Object.fromEntries(attrs.map((a) => [a, el.getAttribute(a) ?? ''])) };
   }
 
   function inspect(el: Element): Selection {
