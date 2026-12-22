@@ -38,7 +38,7 @@ Each link below opens a skill's `SKILL.md`.
 - Manual: when the user names a skill ("use css-styling", `/css-styling`), open that `SKILL.md` and follow it.
 - A skill without a link is not installed here; use it by name if your tool lists it.
 
-- Angular: [angular-developer](.agents/skills/angular-developer/SKILL.md) and [angular-new-app](.agents/skills/angular-new-app/SKILL.md) (official, Angular team), [angular-patterns](.agents/skills/angular-patterns/SKILL.md), [angular-component-standards](.agents/skills/angular-component-standards/SKILL.md), [angular-feature-architecture](.agents/skills/angular-feature-architecture/SKILL.md), [angular-signals](.agents/skills/angular-signals/SKILL.md), [angular-zoneless-control-flow](.agents/skills/angular-zoneless-control-flow/SKILL.md), [angular-rxjs](.agents/skills/angular-rxjs/SKILL.md), [angular-ssr-hydration](.agents/skills/angular-ssr-hydration/SKILL.md), [angular-testing](.agents/skills/angular-testing/SKILL.md), [angular-animations](.agents/skills/angular-animations/SKILL.md)
+- Angular: [angular-developer](.agents/skills/angular-developer/SKILL.md) and [angular-new-app](.agents/skills/angular-new-app/SKILL.md) (official, Angular team), [angular-patterns](.agents/skills/angular-patterns/SKILL.md), [ui-states](.agents/skills/ui-states/SKILL.md), [angular-component-standards](.agents/skills/angular-component-standards/SKILL.md), [angular-feature-architecture](.agents/skills/angular-feature-architecture/SKILL.md), [angular-signals](.agents/skills/angular-signals/SKILL.md), [angular-zoneless-control-flow](.agents/skills/angular-zoneless-control-flow/SKILL.md), [angular-rxjs](.agents/skills/angular-rxjs/SKILL.md), [angular-ssr-hydration](.agents/skills/angular-ssr-hydration/SKILL.md), [angular-testing](.agents/skills/angular-testing/SKILL.md), [angular-animations](.agents/skills/angular-animations/SKILL.md)
 - TypeScript: [typescript-safety](.agents/skills/typescript-safety/SKILL.md)
 - Styling: [css-styling](.agents/skills/css-styling/SKILL.md), [modern-css](.agents/skills/modern-css/SKILL.md)
 - Motion: [web-animations](.agents/skills/web-animations/SKILL.md), [advanced-animations](.agents/skills/advanced-animations/SKILL.md), [css-animations](.agents/skills/css-animations/SKILL.md), [view-transitions-scroll-driven](.agents/skills/view-transitions-scroll-driven/SKILL.md), [web-animations-gsap-motion](.agents/skills/web-animations-gsap-motion/SKILL.md)
@@ -148,6 +148,7 @@ Each link below opens a skill's `SKILL.md`.
 - A skill without a link is not installed here; use it by name if your tool lists it.
 
 - Review: [code-review-and-quality](.agents/skills/code-review-and-quality/SKILL.md), [code-simplification](.agents/skills/code-simplification/SKILL.md)
+- Context: [lean-ctx](.agents/skills/lean-ctx/SKILL.md)
 - Process: [verification-before-completion](.agents/skills/verification-before-completion/SKILL.md), [api-first-workflow](.agents/skills/api-first-workflow/SKILL.md)
 <!-- ai-skills:engineering:end -->
 

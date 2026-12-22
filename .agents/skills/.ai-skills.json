@@ -13,6 +13,7 @@
       "angular-ssr-hydration",
       "angular-testing",
       "angular-zoneless-control-flow",
+      "ui-states",
       "design-systems",
       "replicate-website",
       "my-coding-habits",
@@ -46,6 +47,7 @@
       "stm32-build-flash-debug"
     ],
     "engineering": [
+      "lean-ctx",
       "api-first-workflow",
       "verification-before-completion",
       "code-review-and-quality",
