@@ -1,6 +1,7 @@
 // Shared state of the side panel.
 import type { ClickEntry, LogMsg, NavEntry, ErrorEntry, FrameworkInfo, NetEntry, Selection } from '../../shared/messages';
 import type { MappedFrame } from '../../shared/sourcemap';
+import { DEFAULT_IDE_PORT } from '../../shared/ide';
 
 export type Editor = 'vscode' | 'cursor' | 'webstorm';
 export interface Settings {
@@ -24,7 +25,7 @@ export const S = {
   navs: [] as NavEntry[],
   logs: [] as LogMsg[], // for the Clicks tab
   selection: null as Selection | null,
-  settings: { root: '', roots: {}, editor: 'vscode', idePort: 63342, apiBase: '' } as Settings,
+  settings: { root: '', roots: {}, editor: 'vscode', idePort: DEFAULT_IDE_PORT, apiBase: '' } as Settings,
   picking: false,
   scripts: [] as string[],
 };

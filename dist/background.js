@@ -5,6 +5,7 @@ var isRecord = (v) => typeof v === "object" && v !== null;
 function ideOpenUrl(port, path, line, col) {
   return `http://127.0.0.1:${port}/api/file?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
 }
+var DEFAULT_IDE_PORT = 63342;
 var IDE_BUSY = "The IDE is refusing requests: too many in the last minute. Wait a minute and try again.";
 async function askIdeToOpen(port, path, line, col) {
   try {
@@ -18,7 +19,6 @@ async function askIdeToOpen(port, path, line, col) {
 
 // src/background/open.ts
 var EDITOR_NAME = { vscode: "VS Code", cursor: "Cursor", webstorm: "WebStorm" };
-var DEFAULT_IDE_PORT = 63342;
 function settingsFor(raw, origin) {
   const r = typeof raw === "object" && raw !== null ? { ...raw } : {};
   const roots = typeof r.roots === "object" && r.roots !== null ? { ...r.roots } : {};

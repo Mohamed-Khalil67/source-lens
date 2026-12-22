@@ -1,27 +1,8 @@
 // Links that open a source file in the user's editor.
-import { askIdeToOpen, type IdeAnswer } from '../../shared/ide';
+import { askIdeToOpen, DEFAULT_IDE_PORT, type IdeAnswer } from '../../shared/ide';
 import { $, closest, esc } from './dom';
 import type { OpenInIdeRequest, OpenInIdeResult } from '../../shared/messages';
 import { S } from './state';
-
-export const DEFAULT_IDE_PORT = 63342;
-
-function absPath(file: string): string | null {
-  if (/^([a-zA-Z]:[\\/]|\/)/.test(file)) return file.replaceAll('\\', '/');
-  if (!S.settings.root) return null;
-  return `${S.settings.root.replaceAll('\\', '/').replace(/\/$/, '')}/${file.replace(/^\.?\//, '')}`;
-}
-
-export function editorUrl(file: string, line = 1, col = 1): string | null {
-  const p = absPath(file);
-  if (!p) return null;
-  const slashed = p.startsWith('/') ? p : `/${p}`;
-  switch (S.settings.editor) {
-    case 'cursor': return `cursor://file${slashed}:${line}:${col}`;
-    case 'webstorm': return `webstorm://open?file=${encodeURIComponent(p)}&line=${line}&column=${col}`;
-    default: return `vscode://file${slashed}:${line}:${col}`;
-  }
-}
 
 // Used by "Test editor link".
 export function openViaIde(path: string, line: number, col: number): Promise<IdeAnswer> {

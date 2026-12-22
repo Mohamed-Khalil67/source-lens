@@ -1,11 +1,11 @@
 // Source Lens side panel shell: tabs, settings, connection to the inspected
 // tab, live events and the health strip. Feature logic lives in features/.
-import { IDE_BUSY } from '../shared/ide';
+import { DEFAULT_IDE_PORT, IDE_BUSY } from '../shared/ide';
 import { PANEL_PORT, type RuntimeEvent } from '../shared/messages';
 import { clearSourceCache } from '../shared/sourcemap';
 import { emit, on, type TabName } from './core/bus';
 import { $, closest, esc, input } from './core/dom';
-import { DEFAULT_IDE_PORT, openViaIde } from './core/editor';
+import { openViaIde } from './core/editor';
 import { send } from './core/rpc';
 import { S, type Editor } from './core/state';
 import * as activity from './features/activity/activity';

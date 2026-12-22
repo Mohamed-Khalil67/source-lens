@@ -76,3 +76,20 @@ on Linux, Windows and macOS.
 | WebStorm busy (429) or missing | Says which | Unit |
 | Real VS Code, docked side panel | Every file link lands on its line | Manual |
 | Real editor on Windows or macOS; real WebStorm | Same | Not yet run; the automated runs use a stand-in for the editor |
+
+## Third-party app
+
+Run by hand on [angular-realworld-example-app](https://github.com/gothinkster/angular-realworld-example-app)
+(Angular 21, templates in files and inside components), with a fake backend.
+Each template element was marked with its true line and the extension was built
+to ignore the marks. 116 reachable elements: Alt+click landed on the line for
+109 and said "approximate" for the other 7; none was wrong without saying so.
+
+## Dead and hardcoded code
+
+Checked with knip, `tsc --noUnusedLocals` and a scan of the panel's styles,
+ids and messages. Removed: styles of the old waterfall, status chips and Console
+rows, and three unused functions. The editor port is now written once. Classes
+such as `f-ok`, `m-post` and `l-warn` look unused to a text search because they
+are built at run time.
+

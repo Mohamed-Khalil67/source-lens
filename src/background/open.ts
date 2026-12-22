@@ -2,12 +2,11 @@
 // Alt+click works with the side panel closed (architecture AD-5). The file path
 // came from page data, so every path is checked against the project folder
 // here before anything is opened (INV-2).
-import { askIdeToOpen, IDE_BUSY } from '../shared/ide';
+import { askIdeToOpen, DEFAULT_IDE_PORT, IDE_BUSY } from '../shared/ide';
 import type { OpenInIdeRequest, OpenInIdeResult } from '../shared/messages';
 
 export type Editor = 'vscode' | 'cursor' | 'webstorm';
 const EDITOR_NAME: Record<Editor, string> = { vscode: 'VS Code', cursor: 'Cursor', webstorm: 'WebStorm' };
-const DEFAULT_IDE_PORT = 63342;
 
 export interface Settings { root: string; editor: Editor; idePort: number }
 

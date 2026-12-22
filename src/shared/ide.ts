@@ -7,6 +7,8 @@ export function ideOpenUrl(port: number, path: string, line: number, col: number
   return `http://127.0.0.1:${port}/api/file?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
 }
 
+export const DEFAULT_IDE_PORT = 63342; // JetBrains' built-in server
+
 // The server takes about 30 requests a minute, then answers 429.
 export const IDE_BUSY = 'The IDE is refusing requests: too many in the last minute. Wait a minute and try again.';
 export type IdeAnswer = 'ok' | 'busy' | 'none';

@@ -352,12 +352,6 @@ export function select(el: Element): void {
   loop();
 }
 
-export function clear(): void {
-  selectedEl = null;
-  endFlash();
-  hideOverlay();
-}
-
 // ───────────── Alt+click: pick while using the page ─────────────
 // Active only while the side panel is open. A plain click keeps working as
 // usual; Alt+click selects the element under the pointer and doesn't reach
@@ -449,4 +443,3 @@ function altRelease(): void {
 }
 
 export const isPicking = (): boolean => picking;
-export const selected = (): Element | null => selectedEl;

@@ -164,7 +164,6 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .note code { color: var(--ink-2); }
 
 /* chips (filters) */
-.chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .chip {
   display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
   font: 550 12px var(--sans); color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); cursor: pointer;
@@ -173,14 +172,6 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .chip .n:empty { display: none; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .chip[aria-pressed="true"] .n { color: inherit; opacity: .85; }
-.chip.s-2xx::before, .chip.s-3xx::before, .chip.s-4xx::before, .chip.s-5xx::before, .chip.s-failed::before {
-  content: ""; inline-size: 8px; block-size: 8px; border-radius: 2px; background: currentColor;
-}
-.chip.s-2xx::before { background: var(--ok); }
-.chip.s-3xx::before { background: var(--info); }
-.chip.s-4xx::before { background: var(--warn); }
-.chip.s-5xx::before { background: var(--bad); }
-.chip.s-failed::before { background: var(--ink-3); }
 
 /* ── generic sections ── */
 .section { margin-top: 16px; }
@@ -321,8 +312,6 @@ figure.code .ln.hl .no { color: var(--ink); font-weight: 650; }
 .net-summary { margin: 0 0 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .net-summary:empty { display: none; }
 .net-summary .dim { color: var(--ink-3); }
-.statbar { display: flex; gap: 1px; block-size: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 8px; background: var(--sunken); }
-.statbar:empty { display: none; }
 
 /* The filters stay put while the list scrolls; the table head sits right under
    them (--tools-h is measured in network.ts, since the row can wrap). */
@@ -331,11 +320,6 @@ figure.code .ln.hl .no { color: var(--ink); font-weight: 650; }
   background: var(--paper); box-shadow: inset 0 -1px 0 var(--line);
 }
 .net-tools .toggle { white-space: nowrap; }
-.bar-seg { background: var(--ok); }
-.bar-seg.\33xx { background: var(--info); }
-.bar-seg.\34xx { background: var(--warn); }
-.bar-seg.\35xx { background: var(--bad); }
-.bar-seg.failed { background: var(--ink-3); }
 
 .typebar { display: flex; gap: 2px; margin: 8px 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
 .typebar button {
@@ -354,10 +338,8 @@ figure.code .ln.hl .no { color: var(--ink); font-weight: 650; }
 }
 .net-table thead th { padding: 4px; }
 .c-status { inline-size: 48px; }
-.c-type { inline-size: 46px; }
 .c-size { inline-size: 60px; }
 .c-time { inline-size: 58px; }
-.c-wf { inline-size: 22%; }
 .net-table td { padding: 0 4px; block-size: 34px; border-bottom: 1px solid var(--line); vertical-align: middle; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .net-table td.c-size, .net-table td.c-time { text-align: end; font-family: var(--mono); font-size: 11.5px; }
 .net-row { cursor: pointer; }
@@ -387,15 +369,8 @@ figure.code .ln.hl .no { color: var(--ink); font-weight: 650; }
 .st.\34xx { color: var(--warn); }
 .st.\35xx, .st.failed { color: var(--bad); }
 .st.pending, .st.unknown, .st.aborted { color: var(--ink-3); }
-.wf { position: relative; display: block; block-size: 8px; }
-.wf-bar { position: absolute; top: 0; block-size: 100%; border-radius: 2px; background: var(--ok); min-inline-size: 2px; }
-.wf-bar.\33xx { background: var(--info); }
-.wf-bar.\34xx { background: var(--warn); }
-.wf-bar.\35xx, .wf-bar.failed { background: var(--bad); }
-.wf-bar.pending, .wf-bar.unknown, .wf-bar.aborted { background: var(--ink-3); }
 
-@container (width < 480px) { .c-wf { display: none; } }
-@container (width < 380px) { .c-size, .c-type { display: none; } }
+@container (width < 380px) { .c-size { display: none; } }
 
 /* ── network: detail (drill-down over the list) ── */
 .net-detail { position: absolute; inset: 0; background: var(--paper); display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
@@ -430,11 +405,6 @@ mark { background: light-dark(#ffe58a, #6b5410); color: inherit; }
 .j-node > summary { cursor: pointer; }
 .j-node > :not(summary), .j-node > .j-row { margin-left: 14px; }
 .j-key { color: light-dark(#a3245a, #ff9cc6); }
-.phases { display: grid; gap: 4px; margin-top: 10px; }
-.ph { display: grid; grid-template-columns: 130px 1fr 60px; gap: 8px; align-items: center; font-size: 12px; color: var(--ink-2); }
-.ph-bar { block-size: 8px; background: var(--sunken); border-radius: 2px; overflow: hidden; }
-.ph-bar span { display: block; block-size: 100%; background: var(--lens); }
-.ph .mono { text-align: end; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 
 /* ── errors ── */
@@ -461,11 +431,6 @@ mark { background: light-dark(#ffe58a, #6b5410); color: inherit; }
 .count.bad:not(:empty) { margin-left: 2px; padding: 0 5px; border-radius: 999px; background: var(--bad-soft); }
 
 :root { --js: light-dark(#b4235f, #ff8ab8); --js-soft: light-dark(#fbe6ef, #3d1a2b); }
-.st.e-js, .st.e-ng { color: var(--js); }
-.st.e-warn { color: var(--warn); }
-.st.pill.e-js, .st.pill.e-ng { background: var(--js-soft); }
-.wf-mark { position: absolute; top: -1px; inline-size: 9px; block-size: 9px; margin-left: -4.5px; rotate: 45deg; border-radius: 1px; background: var(--js); }
-.wf-mark.e-warn { background: var(--warn); }
 .times { font: 600 11px var(--mono); color: var(--js); background: var(--js-soft); padding: 0 6px; border-radius: 999px; }
 
 /* detail: meaning first */
@@ -484,7 +449,6 @@ mark { background: light-dark(#ffe58a, #6b5410); color: inherit; }
 .meaning .m-title { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-weight: 650; }
 .meaning h3, .box h3 { margin: 6px 0 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
 .meaning p, .box p { margin: 0 0 4px; }
-.err-msg { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .server-msg span { color: var(--ink-2); font-size: 11.5px; }
 .server-msg code { overflow-wrap: anywhere; }
 .box { margin: 0 0 8px; padding: 6px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); }

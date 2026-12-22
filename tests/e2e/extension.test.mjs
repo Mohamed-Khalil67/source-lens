@@ -188,6 +188,8 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.open('/', { loggedIn: true });
       await add().click();
       await t.until('the call site', async () => (await rows()).some((r) => r.startsWith('POST cart 200 | ↗') || /^POST cart 200 \| .*product-list/.test(r)));
+      // The reload that follows must be recorded before the detail is drawn.
+      await t.until('the reload', async () => (await rows()).some((r) => r.startsWith('GET cart 200')));
       const code = await codeOf('POST cart');
       for (const [file, line] of [
         [LIST_TS, lineOf(LIST_TS, 'this.cart.add(id)')],

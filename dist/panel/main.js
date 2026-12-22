@@ -2,6 +2,7 @@
 function ideOpenUrl(port2, path, line, col) {
   return `http://127.0.0.1:${port2}/api/file?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
 }
+var DEFAULT_IDE_PORT = 63342;
 var IDE_BUSY = "The IDE is refusing requests: too many in the last minute. Wait a minute and try again.";
 async function askIdeToOpen(port2, path, line, col) {
   try {
@@ -242,13 +243,12 @@ var S = {
   logs: [],
   // for the Clicks tab
   selection: null,
-  settings: { root: "", roots: {}, editor: "vscode", idePort: 63342, apiBase: "" },
+  settings: { root: "", roots: {}, editor: "vscode", idePort: DEFAULT_IDE_PORT, apiBase: "" },
   picking: false,
   scripts: []
 };
 
 // src/panel/core/editor.ts
-var DEFAULT_IDE_PORT = 63342;
 function openViaIde(path, line, col) {
   return askIdeToOpen(S.settings.idePort || DEFAULT_IDE_PORT, path, line, col);
 }
