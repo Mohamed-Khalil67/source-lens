@@ -37,6 +37,7 @@ body {
   background: var(--paper);
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 /* Pin each section to its row: a hidden health strip must not pull the tabs into the auto row. */
 .topbar { grid-row: 1; }
@@ -127,8 +128,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 /* ── main tabs ── */
 .tabs { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
 .tablist {
-  display: flex; gap: 2px; padding: 0 6px; background: var(--surface); border-bottom: 1px solid var(--line);
-  overflow-x: auto; scrollbar-width: none;
+  display: flex; flex-wrap: wrap; gap: 0 2px; padding: 0 6px; background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .tablist [role="tab"] {
   position: relative; flex: none; display: inline-flex; align-items: center; gap: 4px;
@@ -144,6 +144,9 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 @media (max-width: 380px) {
   .count:has(+ .count.bad:not(:empty)) { display: none; }
   .tablist { gap: 0; padding: 0 2px; }
+  .topbar { flex-wrap: wrap; }
+  .brand { flex: 1; }
+  .topbar .fw { order: 1; flex-basis: 100%; }
   .tablist [role="tab"] { padding-inline: 5px; }
 }
 

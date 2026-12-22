@@ -203,16 +203,22 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
     await t.page.evaluate(() => Promise.all(Array.from({ length: 25 }, (_, i) => fetch(`https://api.fixture.test/status/500?i=${i}`))));
     for (let i = 0; i < 12; i++) await t.page.locator('h2').click();
     await t.until('two-digit counts', async () => (await textOf('#act-count')) === '12' && (await textOf('#net-fail')) === '25' && (await textOf('#err-warn')) === '25');
-    for (const width of [320, 360, 430]) {
-      await t.panel.setViewportSize({ width, height: 900 });
-      for (const tab of ['clicks', 'network', 'errors', 'inspect']) {
-        await click(`#tab-${tab}`);
-        const cut = await t.panel.evaluate(() => [...document.querySelectorAll('button, input, select')]
-          .filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.id || e.textContent.trim()));
-        assert.deepEqual(cut, [], `cut off at ${width}px on ${tab}`);
-        assert.ok(await t.panel.evaluate(() => [document.documentElement, document.querySelector('.panels')].every((e) => e.scrollWidth <= e.clientWidth)), `${tab} scrolls sideways at ${width}px`);
+    // Fonts differ between machines: DejaVu Sans is among the widest.
+    for (const font of ['', '"DejaVu Sans"']) {
+      await t.panel.evaluate((f) => document.documentElement.style.setProperty('--sans', f || null), font);
+      for (const width of [320, 360, 430]) {
+        await t.panel.setViewportSize({ width, height: 900 });
+        for (const tab of ['clicks', 'network', 'errors', 'inspect']) {
+          const where = `${tab} at ${width}px ${font}`;
+          await click(`#tab-${tab}`);
+          const cut = await t.panel.evaluate(() => [...document.querySelectorAll('button, input, select')]
+            .filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.id || e.textContent.trim()));
+          assert.deepEqual(cut, [], `cut off on ${where}`);
+          assert.ok(await t.panel.evaluate(() => [document.documentElement, document.querySelector('.panels')].every((e) => e.scrollWidth <= e.clientWidth)), `scrolls sideways on ${where}`);
+        }
       }
     }
+    await t.panel.evaluate(() => document.documentElement.style.removeProperty('--sans'));
     await t.panel.setViewportSize({ width: 430, height: 900 });
   });
 
