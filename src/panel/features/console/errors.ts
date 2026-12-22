@@ -1,5 +1,5 @@
-// Errors: the store and the detail view. They are listed in the Errors tab.
-// Failed HTTP calls are not listed here: the Network tab shows them.
+// Errors: the store and the detail view. They are listed in the Console tab.
+// Failed HTTP calls are listed too, but the Network badge counts them.
 import type { ComponentInfo, ErrKind, ErrUpdate } from '../../../shared/messages';
 import { isAppFrame, mapStack, type AppFrame, type MappedFrame } from '../../../shared/sourcemap';
 import { emit } from '../../core/bus';
@@ -11,13 +11,15 @@ import { S, type PanelError } from '../../core/state';
 const KIND_LABEL: Record<ErrKind, string> = { error: 'Uncaught error', promise: 'Unhandled promise rejection', console: 'console.error', warn: 'Warning', http: 'Failed request', resource: 'Failed to load' };
 export const kindLabel = (k: ErrKind): string => KIND_LABEL[k];
 
-export const listed = (e: PanelError): boolean => e.kind !== 'http';
+const counted = (e: PanelError): boolean => e.kind !== 'http';
 export const isWarning = (e: PanelError): boolean => e.kind === 'warn';
 export const appFrame = (e: PanelError): AppFrame | undefined => e.mapped?.find(isAppFrame);
 const ngCode = (e: PanelError): string => `NG${e.code ?? ''}`;
 
 export async function add(e: PanelError): Promise<void> {
   S.errors.set(e.key, e);
+  // As many as the Console tab has rows.
+  for (const key of S.errors.keys()) { if (S.errors.size <= 500) break; S.errors.delete(key); }
   emit('error', e);
   if (!e.mapped && e.stack) {
     e.mapped = await mapStack(e.stack);
@@ -40,7 +42,7 @@ export function clear(): void {
   emit('errors-cleared');
 }
 
-export const errorCount = (): number => [...S.errors.values()].filter((e) => listed(e) && !isWarning(e)).reduce((a, e) => a + e.count, 0);
+export const errorCount = (): number => [...S.errors.values()].filter((e) => counted(e) && !isWarning(e)).reduce((a, e) => a + e.count, 0);
 export const warningCount = (): number => [...S.errors.values()].filter(isWarning).reduce((a, e) => a + e.count, 0);
 
 // Errors whose message, stack or mapped frames point at a component.
@@ -48,7 +50,7 @@ export function relatedTo(c: ComponentInfo | undefined): PanelError[] {
   if (!c) return [];
   const file = c.file?.replace(/^\.?\//, '');
   return [...S.errors.values()].filter((e) =>
-    listed(e) && !isWarning(e) && (e.message.includes(c.name) || e.stack.includes(c.name) ||
+    counted(e) && !isWarning(e) && (e.message.includes(c.name) || e.stack.includes(c.name) ||
       (!!file && !!e.mapped?.some((f) => f.orig?.file.endsWith(file)))));
 }
 
@@ -62,6 +64,7 @@ export async function detailHtml(e: PanelError): Promise<string> {
   const top = app[0];
   const tone = isWarning(e) ? 'warn' : 'error';
   const code = top ? await codeBlock(top.orig.file, top.orig.line, { tone, before: 3, after: 2, label: `${e.kind === 'console' || e.kind === 'warn' ? 'Logged' : 'Thrown'} in ${top.orig.file}:${top.orig.line}` }) : '';
+  if (e.kind === 'http') return `<p>${esc(explain(e))}</p>${e.netId ? `<button type="button" class="btn small" data-net-id="${esc(e.netId)}">Open in Network</button>` : ''}`;
   return `
     <div class="box"><h3>What this means</h3><p>${esc(explain(e))}</p></div>
     ${e.code ? `<a class="ng-help" href="https://angular.dev/errors/${ngCode(e)}" target="_blank" rel="noopener">What ${ngCode(e)} means and how to fix it</a>` : ''}
@@ -74,6 +77,7 @@ export async function detailHtml(e: PanelError): Promise<string> {
 // Plain-language reading of the most common front-end error messages.
 function explain(e: PanelError): string {
   const m = e.message;
+  if (e.kind === 'http') return 'The request failed. The Network tab shows what was sent and what came back.';
   if (isWarning(e)) return 'A warning from your code or a library. The app keeps running, but it often points at a real problem.';
   if (e.code) return 'Angular stopped because the framework detected a mistake. The docs link below explains this code.';
   if (/Cannot read propert|undefined is not an object|of undefined|of null/.test(m)) return 'Your code read a property of something that is undefined or null. Usually data that hasn\'t loaded yet, a typo in a field name, or a field the API doesn\'t send. Use ?. or check the value first.';

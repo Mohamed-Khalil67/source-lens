@@ -267,41 +267,51 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
     });
   });
 
-  describe('Errors', () => {
-    test('an uncaught error is explained, and warnings can be filtered', async () => {
+  describe('Console', () => {
+    test('every message is in one list, in order, with its line', async () => {
       await t.open('/');
-      await t.page.evaluate(() => { console.warn('careful'); console.log('not listed'); console.error('<img src=x onerror="window.pwned = 1">'); });
-      await t.page.evaluate(() => { for (let i = 0; i < 3; i++) console.error('again'); });
-      await t.until('the errors', async () => (await textOf('#err-count')) === '4');
-      await click('#tab-errors');
-      const all = await shown('#err-list .err-row summary');
-      assert.equal(all.length, 3);
-      assert.ok(all.some((r) => /^3 ?again/.test(r)), `no repeat count: ${all}`);
-      await click('#err-levels [data-value="warn"]');
-      assert.deepEqual((await shown('#err-list .err-row .err-text')), ['careful']);
-      await click('#err-levels [data-value="all"]');
-      await click('#err-list .err-row summary');
-      await t.until('the explanation', async () => /What this means/.test(await textOf('#err-list')));
-      await click('#err-clear');
-      await t.until('the empty state', () => t.panel.evaluate(() => document.querySelector('#err-empty').checkVisibility()));
-      assert.equal(await t.panel.evaluate(() => window.pwned), undefined);
+      await t.page.evaluate(() => {
+        console.log('first', { a: 1 });
+        console.warn('careful');
+        console.info('third');
+        console.error('<img src=x onerror="window.pwned = 1">');
+        for (let i = 0; i < 2; i++) console.debug('again');
+        console.table([{ id: 1 }]);
+        console.assert(false, 'must hold');
+        setTimeout(() => { throw new TypeError('boom'); });
+      });
+      await t.until('the errors', async () => (await textOf('#con-count')) === '3');
+      await click('#tab-console');
+      const texts = () => shown('#con-list .con-row .con-text');
+      assert.deepEqual(await texts(), ['first Object {…}a1', 'careful', 'third', '<img src=x onerror="window.pwned = 1">', 'again', 'Array(1)0Object {…}id1', 'Assertion failed: must hold', 'Uncaught TypeError: boom']);
+      assert.equal(await textOf('#con-list .con-times:not([hidden])'), '2');
+      assert.equal(await t.page.evaluate(() => window.pwned), undefined);
+      await t.panel.locator('#con-q').fill('careful');
+      assert.deepEqual(await texts(), ['careful']);
+      await t.panel.locator('#con-q').fill('');
+      await click('#con-list .l-error summary');
+      await t.until('the explanation', async () => /What this means/.test(await textOf('#con-list')));
+      await click('#con-clear');
+      await t.until('the empty state', () => t.panel.evaluate(() => document.querySelector('#con-empty').checkVisibility()));
+      const thrown = t.errors.splice(0);
+      assert.deepEqual(thrown, ['page: boom']);
     });
 
     test('a warning points at the app line that logged it, not at a wrapper', async () => {
       await t.open('/');
       await add().click();
-      await t.until('the line', async () => (await textOf('#err-list .err-src')) !== '');
-      assert.match(await textOf('#err-list .err-src'), new RegExp(`product-list\\.component\\.ts:${lineOf(LIST_TS, 'console.warn')}$`));
+      await t.until('the line', async () => (await textOf('#con-list .con-src')) !== '');
+      assert.match(await textOf('#con-list .con-src'), new RegExp(`product-list\\.component\\.ts:${lineOf(LIST_TS, 'console.warn')}$`));
     });
 
-    test('an error in a click opens in the Errors tab', async () => {
+    test('an error in a click opens in the Console tab', async () => {
       await t.open('/');
       await t.page.evaluate(() => document.querySelector('h2').addEventListener('click', () => console.error('from the click'), { once: true }));
       await t.page.locator('h2').click();
       await card(/Error ?from the click/);
       await click('#act-list [data-err-key]');
-      assert.equal(await t.panel.evaluate(() => document.querySelector('[role=tab][aria-selected=true]').id), 'tab-errors');
-      await t.until('the opened error', async () => /What this means/.test(await textOf('#err-list details[open]')));
+      assert.equal(await t.panel.evaluate(() => document.querySelector('[role=tab][aria-selected=true]').id), 'tab-console');
+      await t.until('the opened error', async () => /What this means/.test(await textOf('#con-list details[open]')));
     });
 
     test('messages read as they do in F12, and empty ones are skipped', async () => {
@@ -316,9 +326,9 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
         setTimeout(() => { throw { code: 7 }; });
         Promise.reject({ code: 8 });
       });
-      await t.until('the errors', async () => (await textOf('#err-count')) === '5');
-      const texts = await t.panel.evaluate(() => [...document.querySelectorAll('#err-list .err-text')].map((e) => e.textContent).sort());
-      assert.deepEqual(texts, ['Cart failed after 3 tries', '[App] ready', 'loop Object {…}', 'undefined', '{"code":7}', '{"code":8}'].sort());
+      await t.until('the errors', async () => (await textOf('#con-count')) === '5');
+      const texts = await t.panel.evaluate(() => [...document.querySelectorAll('#con-list .con-text')].map((e) => e.textContent).sort());
+      assert.deepEqual(texts, ['Cart failed after 3 tries', '[App] ready', 'loop Object {…}', 'undefined', 'Uncaught {"code":7}', 'Uncaught (in promise) {"code":8}'].sort());
       const thrown = t.errors.splice(0);
       assert.ok(thrown.every((e) => e.startsWith('page: ')), `the panel threw: ${thrown}`); // only the two above
     });
@@ -326,20 +336,20 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
     test('an Angular error links to its own help page', async () => {
       await t.open('/');
       await t.page.evaluate(() => { console.error('NG0100: changed after check'); console.error('NG01101: wrong validator'); });
-      await t.until('both errors', async () => (await textOf('#err-count')) === '2');
-      await t.panel.evaluate(() => { for (const d of document.querySelectorAll('#err-list details')) d.open = true; });
-      const links = () => t.panel.evaluate(() => [...document.querySelectorAll('#err-list .ng-help')].map((a) => a.href.split('/').pop()));
+      await t.until('both errors', async () => (await textOf('#con-count')) === '2');
+      await t.panel.evaluate(() => { for (const d of document.querySelectorAll('#con-list details')) d.open = true; });
+      const links = () => t.panel.evaluate(() => [...document.querySelectorAll('#con-list .ng-help')].map((a) => a.href.split('/').pop()));
       await t.until('both links', async () => (await links()).length === 2);
       assert.deepEqual(await links(), ['NG0100', 'NG01101']);
     });
 
-    test('a long message is folded, and only the newest 200 errors are kept', async () => {
+    test('a long message is folded, and only the newest 500 messages are kept', async () => {
       await t.open('/');
-      await t.page.evaluate(() => { for (let i = 0; i < 230; i++) console.error(`error ${i} ${'word '.repeat(300)}`); });
-      await t.until('the last error', async () => (await t.panel.evaluate(() => document.querySelector('#err-list')?.lastElementChild?.textContent ?? '')).includes('error 229 '));
-      await click('#tab-errors');
-      const [count, first, height] = await t.panel.evaluate(() => { const l = document.querySelector('#err-list'); return [l.children.length, l.querySelector('.err-text').textContent.slice(0, 9), l.firstElementChild.offsetHeight]; });
-      assert.deepEqual([count, first], [200, 'error 30 ']);
+      await t.page.evaluate(() => { for (let i = 0; i < 520; i++) console.error(`error ${i} ${'word '.repeat(300)}`); });
+      await t.until('the last error', async () => (await t.panel.evaluate(() => document.querySelector('#con-list')?.lastElementChild?.textContent ?? '')).includes('error 519 '));
+      await click('#tab-console');
+      const [count, first, height] = await t.panel.evaluate(() => { const l = document.querySelector('#con-list'); return [l.children.length, l.querySelector('.con-text').textContent.slice(0, 9), l.firstElementChild.offsetHeight]; });
+      assert.deepEqual([count, first], [500, 'error 20 ']);
       assert.ok(height < 110, `a closed row is ${height}px high`);
     });
   });
@@ -393,13 +403,13 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.page.evaluate(() => { for (let i = 0; i < 25; i++) { console.error(`error ${i} ${'x'.repeat(200)}`); console.warn(`warning ${i}`); } });
       await t.page.evaluate(() => Promise.all(Array.from({ length: 25 }, (_, i) => fetch(`https://api.fixture.test/status/500?i=${i}`))));
       for (let i = 0; i < 12; i++) await t.page.locator('h2').click();
-      await t.until('two-digit counts', async () => (await textOf('#act-count')) === '12' && (await textOf('#net-fail')) === '25' && (await textOf('#err-warn')) === '25');
+      await t.until('two-digit counts', async () => (await textOf('#act-count')) === '12' && (await textOf('#net-fail')) === '25' && (await textOf('#con-warn')) === '25');
       // Fonts differ between machines: DejaVu Sans is among the widest.
       for (const font of ['', '"DejaVu Sans"']) {
         await t.panel.evaluate((f) => document.documentElement.style.setProperty('--sans', f || null), font);
         for (const width of [320, 360, 430]) {
           await t.panel.setViewportSize({ width, height: 900 });
-          for (const tab of ['clicks', 'network', 'errors', 'inspect']) {
+          for (const tab of ['clicks', 'network', 'console', 'inspect']) {
             const where = `${tab} at ${width}px ${font}`;
             await click(`#tab-${tab}`);
             const cut = await t.panel.evaluate(() => [...document.querySelectorAll('button, input, select')]
@@ -424,15 +434,15 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
         await t.panel.keyboard.press('Enter');
       }
       await t.page.bringToFront();
-      assert.deepEqual(seen, ['tab-clicks', 'tab-network', 'tab-errors', 'tab-inspect']);
+      assert.deepEqual(seen, ['tab-clicks', 'tab-network', 'tab-console', 'tab-inspect']);
     });
 
     test('a reload empties the panel and reconnects', async () => {
       await t.open('/');
       await t.page.evaluate(() => console.error('before the reload'));
-      await t.until('the error', async () => (await textOf('#err-count')) === '1');
+      await t.until('the error', async () => (await textOf('#con-count')) === '1');
       await t.page.reload({ waitUntil: 'networkidle' });
-      await t.until('an empty Errors tab', async () => (await textOf('#err-list')) === '' && /Angular/.test(await textOf('#fw')));
+      await t.until('the old error to go', async () => !(await textOf('#con-list')).includes('before the reload') && /Angular/.test(await textOf('#fw')));
     });
 
     test('neither the app nor the panel threw', () => { assert.deepEqual(t.errors, []); });

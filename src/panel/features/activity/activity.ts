@@ -89,7 +89,7 @@ export function init(open: { request: (id: string) => void; error: (key: string)
     if (!(d instanceof HTMLDetailsElement) || !d.dataset.id) return;
     if (d.open) opened.add(d.dataset.id); else opened.delete(d.dataset.id);
   }, true);
-  for (const id of ['#net-clear', '#err-clear']) $(id).addEventListener('click', dataCleared);
+  for (const id of ['#net-clear', '#con-clear']) $(id).addEventListener('click', dataCleared);
   $('#act-clear').addEventListener('click', () => {
     void send({ type: 'clear:activity' });
     clear();

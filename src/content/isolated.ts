@@ -338,6 +338,10 @@ declare global { interface Window { __feLensBridge?: boolean } }
         state.net.clear();
         reply(true);
         return false;
+      case 'clear:logs':
+        state.logs = [];
+        reply(true);
+        return false;
       case 'clear:errors':
         state.errors.clear();
         updateBadge();

@@ -8,7 +8,7 @@ import { fileLink } from '../../core/editor';
 import { kvList } from '../../core/format';
 import { send } from '../../core/rpc';
 import { S } from '../../core/state';
-import { relatedTo } from '../errors/errors';
+import { relatedTo } from '../console/errors';
 
 type SubTab = 'component' | 'layout';
 let subTab: SubTab = 'component';

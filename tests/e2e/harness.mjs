@@ -93,7 +93,7 @@ export async function start() {
       await panel.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
       // The panel reconnects when the load completes; clear what the load itself did.
       await new Promise((r) => setTimeout(r, 500));
-      await panel.evaluate(() => { for (const id of ['#act-clear', '#net-clear', '#err-clear']) document.querySelector(id).click(); });
+      await panel.evaluate(() => { for (const id of ['#act-clear', '#net-clear', '#con-clear']) document.querySelector(id).click(); });
       await until('an empty panel', () => panel.evaluate(() => !document.querySelector('#act-list').children.length && !document.querySelector('#net-rows').children.length));
     };
     // The text of each click card, oldest first.

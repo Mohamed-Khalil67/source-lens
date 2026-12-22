@@ -256,6 +256,7 @@ export interface PanelRpc {
   'clear:activity': { req: { type: 'clear:activity' }; res: boolean };
   'clear:net': { req: { type: 'clear:net' }; res: boolean };
   'clear:errors': { req: { type: 'clear:errors' }; res: boolean };
+  'clear:logs': { req: { type: 'clear:logs' }; res: boolean };
   'select:path': { req: { type: 'select:path'; path: number[] }; res: Selection | null };
   // The app's root element: what the Inspect tab shows before anything is picked.
   'select:root': { req: { type: 'select:root' }; res: Selection | null };

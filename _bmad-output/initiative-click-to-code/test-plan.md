@@ -45,17 +45,19 @@ on Linux, Windows and macOS.
 | More than 600 calls | Oldest rows dropped | Browser |
 | WebSocket, EventSource, `sendBeacon` | Not captured: use F12 | Known limit |
 
-## Errors
+## Console
 
 | Case | Expected | Covered by |
 |---|---|---|
+| log, info, debug, warn, error, table, assert, uncaught | One list, in time order; repeats share a row | Browser |
 | Uncaught error | Explained, with the failing line | Browser |
 | `%s` and `%c` messages, objects, circular objects | Read as in F12 | Browser |
 | `console.error()` with no argument | Skipped | Browser |
 | Angular codes `NG0100`, `NG01101` | Link to that page | Browser |
 | Very long message | Folded to four lines, cut at 2000 characters | Browser |
-| More than 200 different errors | Oldest rows dropped | Browser |
+| More than 500 messages | Oldest rows dropped | Browser |
 | Warning logged through a dev-server wrapper | Points at the app's line | Browser |
+| Messages the browser writes itself (CORS, deprecations) | Not captured: use F12 | Known limit |
 
 ## Inspect
 

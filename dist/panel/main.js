@@ -348,22 +348,22 @@ var valText = (v) => {
 };
 var startOf = (s, n) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
 var clip = (s, n = 160) => s.length > n ? `${startOf(s, n)}\u2026` : s;
-function stepsFor(click, next, seen) {
+function stepsFor(click, next, seen2) {
   const from = click.time - SKEW_MS;
   const to = Math.min(next ?? Infinity, click.time + WINDOW_MS);
   const within = (t) => t >= from && t < to;
   const steps = [];
-  for (const n of seen.navs) if (within(n.time)) steps.push({ kind: "nav", at: n.time, text: safeUrl(n.url) });
-  for (const n of seen.net) {
+  for (const n of seen2.navs) if (within(n.time)) steps.push({ kind: "nav", at: n.time, text: safeUrl(n.url) });
+  for (const n of seen2.net) {
     if (n.kind === "transfer" || !within(n.start)) continue;
     const status = n.status == null ? "waiting" : n.status || n.statusText || "failed";
     steps.push({ kind: "net", at: n.start, id: n.id, bad: n.status != null && (n.status === 0 || n.status >= 400), text: `${n.method} ${safeUrl(n.url)} \u2192 ${status}` });
   }
-  for (const e of seen.errors) {
+  for (const e of seen2.errors) {
     const at = (e.times ?? [e.first, e.last]).find(within);
     if (at != null && e.kind !== "http") steps.push({ kind: e.kind === "warn" ? "warn" : "error", at, key: e.key, text: clip(scrub(e.message)) });
   }
-  for (const m of seen.logs) {
+  for (const m of seen2.logs) {
     if (within(m.time) && m.level !== "error") steps.push({ kind: "log", at: m.time, text: clip(scrub(m.args.map(valText).join(" "))) });
   }
   return steps.sort((a, b) => a.at - b.at);
@@ -515,7 +515,7 @@ function init(open) {
     if (d.open) opened.add(d.dataset.id);
     else opened.delete(d.dataset.id);
   }, true);
-  for (const id of ["#net-clear", "#err-clear"]) $(id).addEventListener("click", dataCleared);
+  for (const id of ["#net-clear", "#con-clear"]) $(id).addEventListener("click", dataCleared);
   $("#act-clear").addEventListener("click", () => {
     void send({ type: "clear:activity" });
     clear();
@@ -552,9 +552,9 @@ function parseTemplate(text2) {
   const nodes = [];
   const stack = [];
   let line = 1;
-  let counted = 0;
+  let counted2 = 0;
   const lineAt = (i) => {
-    for (; counted < i; counted++) if (src.charAt(counted) === "\n") line++;
+    for (; counted2 < i; counted2++) if (src.charAt(counted2) === "\n") line++;
     return line;
   };
   const skipTo = (from, mark) => {
@@ -731,15 +731,15 @@ function snippetHtml(file, text2, line, { before = 3, after = 3, tone = "focus",
   const from = Math.max(1, line - before);
   const to = Math.min(lines.length, line + after);
   const width = String(to).length;
-  const rows3 = [];
+  const rows2 = [];
   for (let n = from; n <= to; n++) {
-    rows3.push(`<div class="ln${n === line ? ` hl ${tone}` : ""}"><span class="no" style="--w:${width}ch">${n}</span><code>${highlight(file, lines[n - 1] ?? "") || " "}</code></div>`);
+    rows2.push(`<div class="ln${n === line ? ` hl ${tone}` : ""}"><span class="no" style="--w:${width}ch">${n}</span><code>${highlight(file, lines[n - 1] ?? "") || " "}</code></div>`);
   }
   const canGrow = from > 1 || to < lines.length;
   return `
     <figure class="code" data-file="${esc(file)}" data-line="${line}" data-tone="${tone}" data-before="${before}" data-after="${after}">
       <figcaption>${fileLink(file, line, null, label)}<button type="button" class="btn tiny primary" data-open-file="${esc(file)}" data-line="${line}" data-col="1" title="Open ${esc(file)}:${line} in your editor">Open in editor</button>${canGrow ? `<button type="button" class="btn tiny ghost" data-grow>${before >= 20 ? "Show less" : "Show more"}</button>` : ""}</figcaption>
-      <div class="lines" role="region" aria-label="Source of ${esc(file)} around line ${line}" tabindex="0">${rows3.join("")}</div>
+      <div class="lines" role="region" aria-label="Source of ${esc(file)} around line ${line}" tabindex="0">${rows2.join("")}</div>
     </figure>`;
 }
 async function projectSources() {
@@ -772,15 +772,19 @@ async function templateFor2(tsFile) {
   return templateFor(tsFile, await pageScripts());
 }
 
-// src/panel/features/errors/errors.ts
+// src/panel/features/console/errors.ts
 var KIND_LABEL = { error: "Uncaught error", promise: "Unhandled promise rejection", console: "console.error", warn: "Warning", http: "Failed request", resource: "Failed to load" };
 var kindLabel = (k) => KIND_LABEL[k];
-var listed = (e) => e.kind !== "http";
+var counted = (e) => e.kind !== "http";
 var isWarning = (e) => e.kind === "warn";
 var appFrame = (e) => e.mapped?.find(isAppFrame);
 var ngCode = (e) => `NG${e.code ?? ""}`;
 async function add(e) {
   S.errors.set(e.key, e);
+  for (const key of S.errors.keys()) {
+    if (S.errors.size <= 500) break;
+    S.errors.delete(key);
+  }
   emit("error", e);
   if (!e.mapped && e.stack) {
     e.mapped = await mapStack(e.stack);
@@ -800,12 +804,12 @@ function clear2() {
   S.errors.clear();
   emit("errors-cleared");
 }
-var errorCount = () => [...S.errors.values()].filter((e) => listed(e) && !isWarning(e)).reduce((a, e) => a + e.count, 0);
+var errorCount = () => [...S.errors.values()].filter((e) => counted(e) && !isWarning(e)).reduce((a, e) => a + e.count, 0);
 var warningCount = () => [...S.errors.values()].filter(isWarning).reduce((a, e) => a + e.count, 0);
 function relatedTo(c) {
   if (!c) return [];
   const file = c.file?.replace(/^\.?\//, "");
-  return [...S.errors.values()].filter((e) => listed(e) && !isWarning(e) && (e.message.includes(c.name) || e.stack.includes(c.name) || !!file && !!e.mapped?.some((f) => f.orig?.file.endsWith(file))));
+  return [...S.errors.values()].filter((e) => counted(e) && !isWarning(e) && (e.message.includes(c.name) || e.stack.includes(c.name) || !!file && !!e.mapped?.some((f) => f.orig?.file.endsWith(file))));
 }
 var frameLi = (f) => `<li class="${f.lib ? "lib" : ""}">${f.orig ? fileLink(f.orig.file, f.orig.line, f.orig.col) : `<span>${esc(f.file)}:${f.line}</span>`}<span class="fn">${esc(f.orig?.name ?? f.fn)}</span></li>`;
 async function detailHtml(e) {
@@ -814,6 +818,7 @@ async function detailHtml(e) {
   const top = app[0];
   const tone = isWarning(e) ? "warn" : "error";
   const code = top ? await codeBlock(top.orig.file, top.orig.line, { tone, before: 3, after: 2, label: `${e.kind === "console" || e.kind === "warn" ? "Logged" : "Thrown"} in ${top.orig.file}:${top.orig.line}` }) : "";
+  if (e.kind === "http") return `<p>${esc(explain(e))}</p>${e.netId ? `<button type="button" class="btn small" data-net-id="${esc(e.netId)}">Open in Network</button>` : ""}`;
   return `
     <div class="box"><h3>What this means</h3><p>${esc(explain(e))}</p></div>
     ${e.code ? `<a class="ng-help" href="https://angular.dev/errors/${ngCode(e)}" target="_blank" rel="noopener">What ${ngCode(e)} means and how to fix it</a>` : ""}
@@ -824,6 +829,7 @@ async function detailHtml(e) {
 }
 function explain(e) {
   const m = e.message;
+  if (e.kind === "http") return "The request failed. The Network tab shows what was sent and what came back.";
   if (isWarning(e)) return "A warning from your code or a library. The app keeps running, but it often points at a real problem.";
   if (e.code) return "Angular stopped because the framework detected a mistake. The docs link below explains this code.";
   if (/Cannot read propert|undefined is not an object|of undefined|of null/.test(m)) return "Your code read a property of something that is undefined or null. Usually data that hasn't loaded yet, a typo in a field name, or a field the API doesn't send. Use ?. or check the value first.";
@@ -836,57 +842,93 @@ function explain(e) {
   return "Your front-end code threw this error. The highlighted line is where it happened.";
 }
 
-// src/panel/features/errors/list.ts
-var getLevel = () => ["all"];
-var rows = /* @__PURE__ */ new Map();
-var MAX_ROWS = 200;
-var list = () => $("#err-list");
-function rowHtml(e) {
+// src/panel/features/console/console.ts
+var MAX_ROWS = 500;
+var last = null;
+var seen = /* @__PURE__ */ new Map();
+var openRequest = () => {
+};
+var list = () => $("#con-list");
+var base2 = (file) => file.split("/").pop()?.split("?")[0] ?? file;
+var argHtml = (a) => a.t === "str" ? esc(a.v) : val(a);
+function append(row) {
+  const l = list();
+  const stick = l.scrollHeight - l.scrollTop - l.clientHeight < 40;
+  l.append(row);
+  while (l.children.length > MAX_ROWS) l.firstElementChild?.remove();
+  applyFilter(row);
+  if (stick) l.scrollTop = l.scrollHeight;
+}
+function rowFor(sig, level, inner, times) {
+  if (last && last.sig === sig && last.row.isConnected) {
+    last.count += times;
+    const badge = $(".con-times", last.row);
+    badge.textContent = String(last.count);
+    badge.hidden = false;
+    return { row: last.row, fresh: false };
+  }
+  const row = document.createElement("div");
+  row.className = `con-row l-${level}`;
+  row.innerHTML = `<span class="con-ico" aria-hidden="true"></span><div class="con-msg"><span class="con-times"${times > 1 ? "" : " hidden"}>${times}</span>${inner}</div><span class="con-src"></span>`;
+  last = { sig, row, count: times };
+  append(row);
+  return { row, fresh: true };
+}
+async function locate(row, stack) {
+  if (!stack) return;
+  const frames = (await mapStack(stack, 8)).filter((x) => !/\/@vite\/|\/@fs\/|pptr:|__puppeteer/.test(x.url));
+  const f = frames.find(isAppFrame) ?? frames.find((x) => x.orig) ?? frames[0];
+  if (!f) return;
+  $(".con-src", row).innerHTML = f.orig ? fileLink(f.orig.file, f.orig.line, f.orig.col, `${base2(f.orig.file)}:${f.orig.line}`) : `<span title="${esc(f.file)}">${esc(base2(f.file))}:${f.line}</span>`;
+}
+function addLog(m) {
+  const args = m.args.map(argHtml).join(" ");
+  const { row, fresh } = rowFor(`${m.level}|${JSON.stringify(m.args).slice(0, 2e3)}|${m.stack.split("\n")[0] ?? ""}`, m.level, `<span class="con-text">${args}</span>`, 1);
+  if (fresh) void locate(row, m.stack);
+  emit("counts");
+}
+function headline(e) {
+  if (e.kind === "promise") return `Uncaught (in promise) ${e.message}`;
+  return e.kind === "error" && !e.message.startsWith("Uncaught") ? `Uncaught ${e.message}` : e.message;
+}
+function setLocation(row, e) {
   const loc = appFrame(e)?.orig;
-  return `
-    <span class="err-ico" aria-hidden="true"></span>
-    <details class="err-more">
-      <summary><span class="err-times"${e.count > 1 ? "" : " hidden"}>${e.count}</span><span class="err-text">${esc(e.message)}</span>${e.code ? ' <span class="badge">Angular</span>' : ""}</summary>
-      <div class="err-body"><p class="note">Loading\u2026</p></div>
-    </details>
-    <span class="err-src">${loc ? fileLink(loc.file, loc.line, loc.col, `${loc.file.split("/").pop() ?? loc.file}:${loc.line}`) : ""}</span>`;
+  if (loc) $(".con-src", row).innerHTML = fileLink(loc.file, loc.line, loc.col, `${base2(loc.file)}:${loc.line}`);
+}
+function addError(e, times) {
+  const inner = `<details class="con-more"><summary><span class="con-text">${esc(headline(e))}</span></summary><div class="con-body"><p class="note">Loading\u2026</p></div></details>`;
+  const { row } = rowFor(`err|${e.key}`, isWarning(e) ? "warn" : "error", inner, times);
+  row.dataset.errKey = e.key;
+  setLocation(row, e);
 }
 function upsert(e) {
-  if (!listed(e)) return;
-  let row = rows.get(e.key);
-  const open = row?.querySelector("details")?.open ?? false;
-  if (!row) {
-    const l = list();
-    const stick = l.scrollHeight - l.scrollTop - l.clientHeight < 40;
-    row = document.createElement("div");
-    row.dataset.level = isWarning(e) ? "warn" : "error";
-    row.className = `err-row l-${row.dataset.level}`;
-    row.dataset.errKey = e.key;
-    rows.set(e.key, row);
-    row.innerHTML = rowHtml(e);
-    l.append(row);
-    for (const [key, old] of rows) {
-      if (rows.size <= MAX_ROWS) break;
-      old.remove();
-      rows.delete(key);
-      S.errors.delete(key);
-    }
-    if (stick) l.scrollTop = l.scrollHeight;
+  const times = e.count - (seen.get(e.key) ?? 0);
+  if (times > 0) {
+    seen.set(e.key, e.count);
+    addError(e, times);
   } else {
-    row.innerHTML = rowHtml(e);
-    if (open) void expand(row, e);
+    for (const row of $$(`.con-row[data-err-key="${CSS.escape(e.key)}"]`, list())) setLocation(row, e);
   }
   emit("counts");
 }
+function load(errs, logs) {
+  const items = logs.map((m) => ({ time: m.time, add: () => addLog(m) }));
+  for (const e of errs) {
+    const times = e.times ?? [e.first];
+    seen.set(e.key, e.count);
+    times.forEach((time, i) => items.push({ time, add: () => addError(e, i ? 1 : Math.max(1, e.count - times.length + 1)) }));
+  }
+  items.sort((a, b) => a.time - b.time).forEach((i) => i.add());
+}
 async function expand(row, e) {
-  const details = row.querySelector("details");
+  const details = row.querySelector(".con-more");
   if (!details) return;
   details.open = true;
-  $(".err-body", row).innerHTML = await detailHtml(e);
+  $(".con-body", row).innerHTML = await detailHtml(e);
 }
 function openError(key) {
-  showErrors("all");
-  const row = rows.get(key);
+  showErrors();
+  const row = $$(`.con-row[data-err-key="${CSS.escape(key)}"]`, list()).at(-1);
   const e = S.errors.get(key);
   if (!row || !e) return;
   void expand(row, e);
@@ -894,40 +936,46 @@ function openError(key) {
 }
 on("error", upsert);
 on("errors-cleared", () => {
-  rows.clear();
+  seen.clear();
+  last = null;
   list().replaceChildren();
+  $("#con-nomatch").hidden = true;
+  $("#con-empty").hidden = false;
   emit("counts");
 });
+function applyFilter(row, q = input("#con-q").value.trim().toLowerCase()) {
+  row.hidden = !!q && !(row.textContent ?? "").toLowerCase().includes(q);
+}
 function refilter() {
-  const level = getLevel()[0] ?? "all";
-  const q = input("#err-q").value.trim().toLowerCase();
-  for (const row of rows.values()) {
-    row.hidden = !((level === "all" || row.dataset.level === level) && (!q || (row.textContent ?? "").toLowerCase().includes(q)));
-  }
-  $('#err-levels [data-value="error"] .n').textContent = String(errorCount() || "");
-  $('#err-levels [data-value="warn"] .n').textContent = String(warningCount() || "");
-  $("#err-empty").hidden = rows.size > 0;
-  $("#err-nomatch").hidden = !rows.size || [...rows.values()].some((r) => !r.hidden);
+  const q = input("#con-q").value.trim().toLowerCase();
+  const rows2 = $$(".con-row", list());
+  for (const row of rows2) applyFilter(row, q);
+  $("#con-empty").hidden = rows2.length > 0;
+  $("#con-nomatch").hidden = !rows2.length || rows2.some((r) => !r.hidden);
 }
 on("counts", refilter);
-function showErrors(level) {
-  setChip($("#err-levels"), level);
-  input("#err-q").value = "";
+function showErrors() {
+  input("#con-q").value = "";
   refilter();
+  $$(".con-row.l-error", list()).at(-1)?.scrollIntoView({ block: "nearest" });
 }
-function init2() {
-  getLevel = chipGroup($("#err-levels"), refilter);
-  input("#err-q").addEventListener("input", refilter);
-  $("#err-clear").addEventListener("click", () => {
-    void send({ type: "clear:errors" }).then(clear2);
+function init2(handlers) {
+  openRequest = handlers.request;
+  input("#con-q").addEventListener("input", refilter);
+  $("#con-clear").addEventListener("click", () => {
+    void send({ type: "clear:logs" }).then(() => send({ type: "clear:errors" })).then(clear2);
   });
   list().addEventListener("toggle", (e) => {
     const details = e.target;
-    if (!(details instanceof HTMLDetailsElement) || !details.open) return;
-    const row = details.closest(".err-row");
+    if (!(details instanceof HTMLDetailsElement) || !details.classList.contains("con-more") || !details.open) return;
+    const row = details.closest(".con-row");
     const err = row?.dataset.errKey ? S.errors.get(row.dataset.errKey) : void 0;
     if (row && err) void expand(row, err);
   }, true);
+  list().addEventListener("click", (e) => {
+    const b = closest(e, "button[data-net-id]");
+    if (b) openRequest(b.dataset.netId ?? "");
+  });
 }
 
 // src/panel/features/inspect/inspect.ts
@@ -1467,19 +1515,19 @@ function suggestName(url) {
     return "Response";
   }
   const isId = (s) => /^\d+$/.test(s) || /^[\da-f]{16,}$/i.test(s) || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(s);
-  const last = segments2.filter((s) => s && !isId(s) && !/^v\d+$/.test(s) && s !== "api").at(-1)?.replace(/%[\da-f]{2}/gi, " ") ?? "";
-  const words = last.replace(/\.\w+$/, "").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const last2 = segments2.filter((s) => s && !isId(s) && !/^v\d+$/.test(s) && s !== "api").at(-1)?.replace(/%[\da-f]{2}/gi, " ") ?? "";
+  const words = last2.replace(/\.\w+$/, "").split(/[^A-Za-z0-9]+/).filter(Boolean);
   return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("") || "Response";
 }
 function angularService({ method, url, hasBody, rootName }) {
   const m = method.toLowerCase();
   const name = pascal(rootName);
   let path = url;
-  let base3 = "";
+  let base4 = "";
   try {
     const u = new URL(url);
     path = u.pathname + u.search;
-    base3 = u.origin;
+    base4 = u.origin;
   } catch {
   }
   path = path.replace(/[`\\]|\$\{/g, "\\$&");
@@ -1490,7 +1538,7 @@ import { HttpClient } from '@angular/common/http';
 @Injectable({ providedIn: 'root' })
 export class ${name}Api {
   private readonly http = inject(HttpClient);
-  private readonly base = '${base3}';
+  private readonly base = '${base4}';
 
   ${m}${name}(${hasBody ? "body: unknown" : ""}) {
     return ${call};
@@ -1658,7 +1706,7 @@ function callSite(n) {
   siteCache.set(n.initiator, p);
   return p;
 }
-var base2 = (file) => file.split("/").pop() ?? file;
+var base3 = (file) => file.split("/").pop() ?? file;
 var defCache = /* @__PURE__ */ new Map();
 function definitionsOf(n) {
   const key = `${n.method} ${n.url}`;
@@ -1674,9 +1722,9 @@ function definitionsOf(n) {
 function siteHtml(site) {
   if (!site.at) return '<span class="site none">Started by Angular (no line of your code on the stack)</span>';
   const { at, from } = site;
-  return `<span class="site">${fileLink(at.orig.file, at.orig.line, at.orig.col, `${base2(at.orig.file)}:${at.orig.line}`)}${from ? ` <span class="dim">from</span> ${fileLink(from.orig.file, from.orig.line, from.orig.col, `${base2(from.orig.file)}:${from.orig.line}`)}` : ""}</span>`;
+  return `<span class="site">${fileLink(at.orig.file, at.orig.line, at.orig.col, `${base3(at.orig.file)}:${at.orig.line}`)}${from ? ` <span class="dim">from</span> ${fileLink(from.orig.file, from.orig.line, from.orig.col, `${base3(from.orig.file)}:${from.orig.line}`)}` : ""}</span>`;
 }
-var rows2 = /* @__PURE__ */ new Map();
+var rows = /* @__PURE__ */ new Map();
 var selectedId = null;
 var dupCounts = /* @__PURE__ */ new Map();
 var nameOf = (url) => {
@@ -1690,7 +1738,7 @@ var pathOf = (url) => {
   return u ? u.host + readableUrl(u.pathname) : url;
 };
 var isTransfer = (n) => n.kind === "transfer";
-function rowHtml2(n) {
+function rowHtml(n) {
   const sc = statusClass(n);
   const tag = problems(n, dupCounts.get(n.id)).find((p) => p.level !== "info");
   const dur = n.end ? n.end - n.start : null;
@@ -1709,15 +1757,15 @@ function rowHtml2(n) {
     <td class="c-size">${fmtSize(n.size)}</td>`;
 }
 function ensureRow(n) {
-  let tr = rows2.get(n.id);
+  let tr = rows.get(n.id);
   if (!tr) {
     tr = document.createElement("tr");
     tr.dataset.id = n.id;
-    rows2.set(n.id, tr);
+    rows.set(n.id, tr);
     $("#net-rows").append(tr);
   }
   tr.className = `net-row st-${statusClass(n)}${problems(n, dupCounts.get(n.id)).some((p) => p.level === "error") ? " problem" : ""}`;
-  tr.innerHTML = rowHtml2(n);
+  tr.innerHTML = rowHtml(n);
   const row = tr;
   if (isTransfer(n)) return;
   void callSite(n).then(async (site) => {
@@ -1725,7 +1773,7 @@ function ensureRow(n) {
     const written = all[0];
     const line = row.querySelector(".site-line");
     if (line && row.dataset.id === n.id) {
-      line.innerHTML = written ? `<span class="site">${fileLink(written.file, written.line, 1, `${base2(written.file)}:${written.line}`)} <span class="dim">${all.length > 1 ? `1 of ${all.length} matches by URL` : "matched by URL"}</span></span>` : siteHtml(site);
+      line.innerHTML = written ? `<span class="site">${fileLink(written.file, written.line, 1, `${base3(written.file)}:${written.line}`)} <span class="dim">${all.length > 1 ? `1 of ${all.length} matches by URL` : "matched by URL"}</span></span>` : siteHtml(site);
     }
   });
 }
@@ -1735,13 +1783,13 @@ function dropOldest() {
     if (S.net.size <= MAX_CALLS) return;
     if (id === selectedId) closeDetail();
     S.net.delete(id);
-    rows2.get(id)?.remove();
-    rows2.delete(id);
+    rows.get(id)?.remove();
+    rows.delete(id);
   }
 }
 function upsert2(n) {
   dropOldest();
-  if (rows2.has(n.id)) {
+  if (rows.has(n.id)) {
     ensureRow(n);
     if (selectedId === n.id) void renderDetail(n.id, true);
   }
@@ -1752,11 +1800,11 @@ function syncRows() {
   fellBack = scope === "api" && S.net.size > 0 && ![...S.net.values()].some(isBackendCall);
   const show = (n) => fellBack || isBackendCall(n);
   for (const n of S.net.values()) {
-    const row = rows2.get(n.id);
+    const row = rows.get(n.id);
     if (show(n) && !row) ensureRow(n);
     else if (!show(n) && row) {
       row.remove();
-      rows2.delete(n.id);
+      rows.delete(n.id);
       if (selectedId === n.id) closeDetail();
     }
   }
@@ -1767,12 +1815,12 @@ function clear4() {
   siteCache.clear();
   clear3();
   dupCounts.clear();
-  for (const tr of rows2.values()) tr.remove();
-  rows2.clear();
+  for (const tr of rows.values()) tr.remove();
+  rows.clear();
   if (selectedId) closeDetail();
   scheduleRefresh();
 }
-var apiCalls = () => [...S.net.values()].filter((n) => rows2.has(n.id));
+var apiCalls = () => [...S.net.values()].filter((n) => rows.has(n.id));
 function computeDups() {
   const groups = /* @__PURE__ */ new Map();
   for (const n of apiCalls()) {
@@ -1803,7 +1851,7 @@ function matches(n) {
   if (scope === "problems" && !isProblem(n)) return false;
   const q = input("#net-q").value.trim().toLowerCase();
   if (q) {
-    const site = rows2.get(n.id)?.querySelector(".site-line")?.textContent ?? "";
+    const site = rows.get(n.id)?.querySelector(".site-line")?.textContent ?? "";
     if (!`${n.method} ${n.url} ${n.status ?? ""} ${site}`.toLowerCase().includes(q)) return false;
   }
   return true;
@@ -1821,10 +1869,10 @@ function refresh2() {
   const visibleIds = new Set(visible.map((n) => n.id));
   visible.sort((a, b) => b.start - a.start);
   const tbody = $("#net-rows");
-  for (const [id, tr] of rows2) tr.hidden = !visibleIds.has(id);
+  for (const [id, tr] of rows) tr.hidden = !visibleIds.has(id);
   let prev = null;
   for (const n of visible) {
-    const tr = rows2.get(n.id);
+    const tr = rows.get(n.id);
     if (!tr) continue;
     const want = prev ? prev.nextElementSibling : tbody.firstElementChild;
     if (want !== tr) {
@@ -1917,7 +1965,7 @@ async function meaningHtml(n) {
   const frontBox = front.length || !isOk && m.front ? `<div class="box"><h3>Check in the front end</h3>${front.map((p) => `<p><strong>${esc(p.label)}.</strong> ${esc(p.hint)}</p>`).join("")}${!isOk && m.front && !(specific && fromStatus) ? `<p>${esc(m.front)}</p>` : ""}</div>` : "";
   return `
     <ol class="facts-strip" aria-label="What happened">
-      <li>${isTransfer(n) ? "Server render" : site.at ? esc(`${base2(site.at.orig.file)}:${site.at.orig.line}`) : "Started by Angular"}</li>
+      <li>${isTransfer(n) ? "Server render" : site.at ? esc(`${base3(site.at.orig.file)}:${site.at.orig.line}`) : "Started by Angular"}</li>
       <li class="${!ah && !isTransfer(n) && n.status === 401 ? "f-warn" : ""}">${esc(sent)}</li>
       <li class="f-${tone}">${esc(resp)}</li>
     </ol>
@@ -1972,8 +2020,8 @@ async function tabBody(n, tab) {
 var MAX_FILES = 8;
 async function codeTab(n) {
   const frames = (await mapStack(n.initiator, 400)).filter(isAppFrame);
-  const seen = /* @__PURE__ */ new Set();
-  const picks = frames.filter((f) => !seen.has(f.orig.file) && !!seen.add(f.orig.file)).slice(0, MAX_FILES);
+  const seen2 = /* @__PURE__ */ new Set();
+  const picks = frames.filter((f) => !seen2.has(f.orig.file) && !!seen2.add(f.orig.file)).slice(0, MAX_FILES);
   const blocks = await Promise.all(picks.map((f, i) => codeBlock(f.orig.file, f.orig.line, { tone: "focus", label: `${i === 0 ? "Called in" : "Triggered by"} ${f.orig.file}:${f.orig.line}` })));
   const written = (await definitionsOf(n)).filter((d) => !frames.some((f) => f.orig.file === d.file && f.orig.line === d.line));
   const label = written.length > 1 ? "Possibly written in" : "Written in";
@@ -2025,8 +2073,8 @@ function firstTab(n, tabs) {
 }
 async function openDetail(id) {
   selectedId = id;
-  for (const tr of rows2.values()) tr.removeAttribute("aria-current");
-  rows2.get(id)?.setAttribute("aria-current", "true");
+  for (const tr of rows.values()) tr.removeAttribute("aria-current");
+  rows.get(id)?.setAttribute("aria-current", "true");
   await renderDetail(id);
   $("#net-list-view").inert = true;
   $("#net-detail").hidden = false;
@@ -2037,7 +2085,7 @@ function closeDetail() {
   selectedId = null;
   $("#net-detail").hidden = true;
   $("#net-list-view").inert = false;
-  const tr = id ? rows2.get(id) : void 0;
+  const tr = id ? rows.get(id) : void 0;
   tr?.querySelector(".row-open")?.focus({ preventScroll: false });
 }
 function step(dir) {
@@ -2149,7 +2197,7 @@ function onOpenError(fn) {
   openError2 = fn;
 }
 var failedCount = () => apiCalls().filter((n) => ["4xx", "5xx", "failed"].includes(statusClass(n))).length;
-var apiCount = () => rows2.size;
+var apiCount = () => rows.size;
 function showProblems() {
   scope = "problems";
   setChip($("#net-filter"), "problems");
@@ -2185,9 +2233,9 @@ function renderCounts() {
   $("#net-count").textContent = String(apiCount() || "");
   $("#net-fail").textContent = String(failN || "");
   $("#net-fail").title = failN ? `${failN} failed call${failN > 1 ? "s" : ""}` : "";
-  $("#err-warn").textContent = String(warningCount() || "");
-  $("#err-count").textContent = String(errN || "");
-  $("#err-count").title = errN ? `${errN} error${errN > 1 ? "s" : ""}` : "";
+  $("#con-warn").textContent = String(warningCount() || "");
+  $("#con-count").textContent = String(errN || "");
+  $("#con-count").title = errN ? `${errN} error${errN > 1 ? "s" : ""}` : "";
   const strip = [];
   if (errN) strip.push(`<button type="button" class="health bad" data-go="errors">${errN} error${errN > 1 ? "s" : ""}</button>`);
   if (failN) strip.push(`<button type="button" class="health bad" data-go="failed">${failN} failed API call${failN > 1 ? "s" : ""}</button>`);
@@ -2200,11 +2248,11 @@ on("errors-mapped", () => {
   if (S.selection) render();
 });
 function showErrors2() {
-  selectTab("errors");
-  showErrors("error");
+  selectTab("console");
+  showErrors();
 }
 function openError3(key) {
-  selectTab("errors");
+  selectTab("console");
   openError(key);
 }
 on("goto-errors", showErrors2);
@@ -2223,7 +2271,7 @@ $("#health").addEventListener("click", (e) => {
       break;
   }
 });
-var TABS = ["clicks", "network", "errors", "inspect"];
+var TABS = ["clicks", "network", "console", "inspect"];
 var FIRST_TAB = "clicks";
 function selectTab(name) {
   for (const t of TABS) {
@@ -2431,6 +2479,7 @@ async function connect() {
     S.net.set(n.id, n);
     upsert2(n);
   }
+  load(snap.errors, snap.logs);
   for (const e of snap.errors) void add(e);
   S.clicks = snap.clicks;
   S.navs = snap.navs;
@@ -2474,6 +2523,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     case "log":
       S.logs.push(ev.payload);
       if (S.logs.length > 500) S.logs.shift();
+      addLog(ev.payload);
       refresh();
       break;
     case "click":
@@ -2511,7 +2561,10 @@ init({ request: (id) => {
   void openDetail(id);
 }, error: openError3 });
 onOpenError(openError3);
-init2();
+init2({ request: (id) => {
+  selectTab("network");
+  void openDetail(id);
+} });
 init3(() => {
   void startPick();
 });

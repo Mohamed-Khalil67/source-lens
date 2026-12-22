@@ -1,7 +1,7 @@
 // A tiny typed event bus between panel modules.
 import type { PanelError } from './state';
 
-export type TabName = 'clicks' | 'network' | 'errors' | 'inspect';
+export type TabName = 'clicks' | 'network' | 'console' | 'inspect';
 export interface BusEvents {
   counts: undefined;
   error: PanelError;

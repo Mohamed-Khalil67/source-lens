@@ -460,6 +460,18 @@
         return prev.apply(this, args);
       };
     }
+    for (const name of ["dir", "table", "trace", "assert"]) {
+      const prev = console[name];
+      console[name] = function(...args) {
+        try {
+          if (name === "trace") emitLog("log", args.length ? args : ["console.trace"]);
+          else if (name !== "assert") emitLog("log", args.slice(0, 1));
+          else if (!args[0]) reportConsoleError("error", ["Assertion failed:", ...args.slice(1)]);
+        } catch {
+        }
+        return prev.apply(this, args);
+      };
+    }
     const describeEl = (el) => {
       if (!el) return "";
       let s = el.localName;

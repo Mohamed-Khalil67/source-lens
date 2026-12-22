@@ -482,6 +482,18 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
       return prev.apply(this, args);
     };
   }
+  // The other calls that print a message.
+  for (const name of ['dir', 'table', 'trace', 'assert'] as const) {
+    const prev = console[name] as (...a: unknown[]) => void;
+    console[name] = function (this: Console, ...args: unknown[]) {
+      try {
+        if (name === 'trace') emitLog('log', args.length ? args : ['console.trace']);
+        else if (name !== 'assert') emitLog('log', args.slice(0, 1));
+        else if (!args[0]) reportConsoleError('error', ['Assertion failed:', ...args.slice(1)]);
+      } catch { /* ignore */ }
+      return prev.apply(this, args);
+    };
+  }
 
   // ───────────── Angular adapter ─────────────
   const describeEl = (el: Element | null | undefined): string => {

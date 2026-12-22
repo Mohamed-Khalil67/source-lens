@@ -1,6 +1,6 @@
 # Source Lens
 
-A Chrome MV3 extension whose one job is: **select something on the running app's UI and land on that code, in the user's project, in their IDE** (Alt+click opens the IDE directly). Rank every change by how it serves that. The side panel (clicks, network, errors, inspect) supports it and is secondary. The plan is in `_bmad-output/initiative-click-to-code/` (PRD, architecture spine, UX system, epics).
+A Chrome MV3 extension whose one job is: **select something on the running app's UI and land on that code, in the user's project, in their IDE** (Alt+click opens the IDE directly). Rank every change by how it serves that. The side panel (clicks, network, console, inspect) supports it and is secondary. The plan is in `_bmad-output/initiative-click-to-code/` (PRD, architecture spine, UX system, epics).
 
 - TypeScript built with esbuild: `npm run build` writes `dist/` (the folder loaded in Chrome), `npm run typecheck` is the strict check.
 - Layout: `src/` (content scripts, panel, shared message types), `static/` (manifest, HTML, CSS, icons).

@@ -60,7 +60,7 @@
     <div class="tablist" focusgroup="tablist nomemory" aria-label="Source Lens views">
       <button type="button" role="tab" id="tab-clicks" aria-selected="true" focusgroupstart>Clicks <span class="count" id="act-count"></span></button>
       <button type="button" role="tab" id="tab-network">Network <span class="count" id="net-count"></span> <span class="count bad" id="net-fail"></span></button>
-      <button type="button" role="tab" id="tab-errors">Errors <span class="count" id="err-warn" title="Warnings"></span> <span class="count bad" id="err-count"></span></button>
+      <button type="button" role="tab" id="tab-console">Console <span class="count" id="con-warn" title="Warnings"></span> <span class="count bad" id="con-count"></span></button>
       <button type="button" role="tab" id="tab-inspect">Inspect</button>
     </div>
 
@@ -77,22 +77,17 @@
         <div class="wrap" id="inspect"></div>
       </section>
 
-      <section role="tabpanel" id="panel-errors" aria-labelledby="tab-errors" hidden>
-        <div class="errors">
-          <div class="err-bar">
-            <div class="typebar" id="err-levels" role="group" aria-label="Filter by level">
-              <button type="button" data-value="all" aria-pressed="true">All</button>
-              <button type="button" data-value="error" aria-pressed="false">Errors <span class="n"></span></button>
-              <button type="button" data-value="warn" aria-pressed="false">Warnings <span class="n"></span></button>
-            </div>
+      <section role="tabpanel" id="panel-console" aria-labelledby="tab-console" hidden>
+        <div class="console">
+          <div class="con-bar">
             <div class="toolbar">
-              <input type="search" id="err-q" placeholder="Filter errors" aria-label="Filter errors and warnings">
-              <button type="button" class="btn ghost small" id="err-clear">Clear</button>
+              <input type="search" id="con-q" placeholder="Filter" aria-label="Filter messages">
+              <button type="button" class="btn ghost small" id="con-clear">Clear</button>
             </div>
           </div>
-          <div id="err-list" class="err-list" role="log" aria-label="Errors and warnings"></div>
-          <p class="empty" id="err-empty">Errors and warnings from your app show up here, with what they mean and the line that caused them. For other messages, use the browser console (F12).</p>
-          <p class="empty" id="err-nomatch" hidden>Nothing matches this filter.</p>
+          <div id="con-list" class="con-list" role="log" aria-label="Console messages"></div>
+          <p class="empty" id="con-empty">Everything your app logs shows up here, with the line that wrote it.</p>
+          <p class="empty" id="con-nomatch" hidden>Nothing matches this filter.</p>
         </div>
       </section>
 
