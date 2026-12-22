@@ -597,7 +597,7 @@
     }
     let cachedFw = null;
     const framework = () => {
-      if (!cachedFw?.name) {
+      if (!cachedFw?.name || !cachedFw.dev) {
         try {
           cachedFw = detect();
         } catch {
@@ -658,7 +658,11 @@
         reply({ error: message(err) });
       }
     });
-    const announce = () => emit({ type: "framework", payload: framework() });
+    const announce = (tries = 10) => {
+      const payload = framework();
+      emit({ type: "framework", payload });
+      if (payload.name && !payload.dev && tries > 0) setTimeout(announce, 1e3, tries - 1);
+    };
     if (document.readyState === "complete") setTimeout(announce, 0);
     else window.addEventListener("load", () => setTimeout(announce, 300), { once: true });
   })();

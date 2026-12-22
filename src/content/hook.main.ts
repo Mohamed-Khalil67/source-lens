@@ -616,8 +616,10 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   let cachedFw: FrameworkInfo | null = null;
   // Which framework it is never changes; how the page was rendered is only
   // known once the HTML has been read, so it is merged in fresh every time.
+  // A server-rendered page shows Angular's version before Angular has started,
+  // so "not a dev build" is checked again until it is.
   const framework = (): FrameworkInfo => {
-    if (!cachedFw?.name) {
+    if (!cachedFw?.name || !cachedFw.dev) {
       try { cachedFw = detect(); } catch { cachedFw = { name: null }; }
     }
     return { ...cachedFw, ...ssrInfo() };
@@ -666,7 +668,13 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   });
 
   // Tell the bridge once the app has bootstrapped (framework markers appear).
-  const announce = (): void => emit({ type: 'framework', payload: framework() });
+  // A production build never turns into a dev one, but an app can start late:
+  // look again for a while before settling on "prod".
+  const announce = (tries = 10): void => {
+    const payload = framework();
+    emit({ type: 'framework', payload });
+    if (payload.name && !payload.dev && tries > 0) setTimeout(announce, 1000, tries - 1);
+  };
   if (document.readyState === 'complete') setTimeout(announce, 0);
   else window.addEventListener('load', () => setTimeout(announce, 300), { once: true });
 })();
