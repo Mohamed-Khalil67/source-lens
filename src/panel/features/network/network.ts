@@ -5,6 +5,7 @@ import type { Body, Header, NetEntry } from '../../../shared/messages';
 import { findDefinitions, nearbyCalls, type Definition } from '../../../shared/callsites';
 import { isAppFrame, mapStack, type AppFrame } from '../../../shared/sourcemap';
 import { SHORT, meaning } from '../../../shared/status-codes';
+import { readableUrl } from '../../../shared/timeline';
 import { emit, on } from '../../core/bus';
 import { codeBlock, projectSources } from '../../core/code';
 import { $, $$, $maybe, chipGroup, closest, copyText, esc, input, setChip } from '../../core/dom';
@@ -59,7 +60,7 @@ export function isBackendCall(n: NetEntry): boolean {
   const bases = apiBases();
   if (bases.length) return bases.some((b) => n.url.startsWith(b));
   const u = urlOf(n.url);
-  if (!u) return false;
+  if (!u || !/^https?:$/.test(u.protocol)) return false; // blob: and data: stay in the page
   if (u.origin === urlOf(S.tabUrl)?.origin) {
     // Same origin: API routes have no file extension (/api/users), static files do (/assets/i18n/en.json).
     return !/\.[a-z0-9]{2,5}$/i.test(u.pathname);
@@ -170,9 +171,9 @@ const nameOf = (url: string): string => {
   const u = urlOf(url);
   if (!u) return url;
   const lastSeg = u.pathname.split('/').filter(Boolean).pop() ?? u.host;
-  return lastSeg + (u.search ? u.search.slice(0, 30) : '');
+  return readableUrl(lastSeg) + readableUrl(u.search).slice(0, 30);
 };
-const pathOf = (url: string): string => { const u = urlOf(url); return u ? u.host + u.pathname : url; };
+const pathOf = (url: string): string => { const u = urlOf(url); return u ? u.host + readableUrl(u.pathname) : url; };
 
 // ───────────── list ─────────────
 const isTransfer = (n: NetEntry): boolean => n.kind === 'transfer';
@@ -222,7 +223,20 @@ function ensureRow(n: NetEntry): void {
   });
 }
 
+// Same limit as the page keeps: a polling app must not slow the panel down.
+const MAX_CALLS = 600;
+function dropOldest(): void {
+  for (const id of S.net.keys()) {
+    if (S.net.size <= MAX_CALLS) return;
+    if (id === selectedId) closeDetail();
+    S.net.delete(id);
+    rows.get(id)?.remove();
+    rows.delete(id);
+  }
+}
+
 export function upsert(n: NetEntry): void {
+  dropOldest();
   if (rows.has(n.id)) {
     ensureRow(n);
     if (selectedId === n.id) void renderDetail(n.id, true);

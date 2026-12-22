@@ -2,7 +2,7 @@
 // Values typed into fields are never read.
 import type { ClickEntry, ElementDesc } from '../shared/messages';
 import { templateFor, templateLocation } from '../shared/template';
-import { handlerInTag, type Events } from '../shared/timeline';
+import { handlerInTag, startOf, type Events } from '../shared/timeline';
 
 export interface ClickHost {
   ownerFile: (el: Element) => string | null;
@@ -18,11 +18,11 @@ function labelOf(el: Element): string {
   // Editable content is typed text.
   if (el instanceof HTMLElement && el.isContentEditable) return '';
   const named = el.getAttribute('aria-label') || el.getAttribute('title');
-  if (named) return named.slice(0, 40);
-  if (el.matches('input,select,textarea')) return (el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('type') || '').slice(0, 40);
+  if (named) return startOf(named, 40);
+  if (el.matches('input,select,textarea')) return startOf(el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('type') || '', 40);
   const text = el.matches('button,a,[role="button"],label,summary') ? el.textContent
     : [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(' ');
-  return (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return startOf((text ?? '').replace(/\s+/g, ' ').trim(), 40);
 }
 
 type Hit = { file: string; line: number; exact: boolean; code: string; bound: boolean };

@@ -16,7 +16,7 @@ function generate(n: NetEntry): { ts: string; svc: string } | null {
   const rootName = names.get(n.id) || suggestName(n.url);
   return {
     ts: toTypeScript(value, rootName, { dates }),
-    svc: angularService({ method: n.method, url: n.url, hasBody: !!n.reqBody?.text, rootName, isArrayRoot: Array.isArray(value) }),
+    svc: angularService({ method: n.method, url: n.url, hasBody: !!n.reqBody?.text, rootName }),
   };
 }
 

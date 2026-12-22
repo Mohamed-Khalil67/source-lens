@@ -14,7 +14,7 @@ export const kindLabel = (k: ErrKind): string => KIND_LABEL[k];
 export const listed = (e: PanelError): boolean => e.kind !== 'http';
 export const isWarning = (e: PanelError): boolean => e.kind === 'warn';
 export const appFrame = (e: PanelError): AppFrame | undefined => e.mapped?.find(isAppFrame);
-const ngCode = (e: PanelError): string => `NG${String(e.code).padStart(4, '0')}`;
+const ngCode = (e: PanelError): string => `NG${e.code ?? ''}`;
 
 export async function add(e: PanelError): Promise<void> {
   S.errors.set(e.key, e);

@@ -9,6 +9,7 @@ import * as errors from './errors';
 
 let getLevel = (): string[] => ['all'];
 const rows = new Map<string, HTMLElement>(); // error key → row, oldest first
+const MAX_ROWS = 200; // as many as the page keeps
 
 const list = (): HTMLElement => $('#err-list');
 
@@ -37,6 +38,12 @@ function upsert(e: PanelError): void {
     rows.set(e.key, row);
     row.innerHTML = rowHtml(e);
     l.append(row);
+    for (const [key, old] of rows) {
+      if (rows.size <= MAX_ROWS) break;
+      old.remove();
+      rows.delete(key);
+      S.errors.delete(key);
+    }
     if (stick) l.scrollTop = l.scrollHeight;
   } else {
     row.innerHTML = rowHtml(e);

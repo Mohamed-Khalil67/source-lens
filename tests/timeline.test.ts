@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handlerInTag, NOTHING, report, safeUrl, stepsFor } from '../src/shared/timeline';
+import { handlerInTag, NOTHING, report, safeUrl, stepsFor, readableUrl, safeUrl } from '../src/shared/timeline';
 import { readPageEvent } from '../src/shared/messages';
 import type { ClickEntry, NetEntry } from '../src/shared/messages';
 
@@ -55,4 +55,9 @@ test('the click binding wins over href, and a form submit only counts for submit
   assert.equal(handlerInTag(tpl, 1, 'a')?.line, 2);
   assert.equal(handlerInTag(tpl, 3, 'form')?.bound, false);
   assert.equal(handlerInTag(tpl, 3, 'form', 'submit')?.bound, true);
+});
+
+test('other alphabets are shown as letters; hidden characters and broken escapes stay escaped', () => {
+  assert.equal(safeUrl('https://a.test/%D8%AD%D9%84%D9%8A%D8%A8?q=%D8%AD'), 'https://a.test/حليب?q=…');
+  assert.equal(readableUrl('/a%20b/%E2%80%AE/%D8'), '/a%20b/%E2%80%AE/%D8');
 });

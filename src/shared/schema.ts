@@ -9,12 +9,14 @@ type Shape =
   | { kind: 'union'; of: Shape[] };
 
 const ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+// Names an interface must not take: it would hide the built-in type.
+const BUILT_IN = new Set(['Array', 'Boolean', 'Date', 'Error', 'Function', 'Map', 'Number', 'Object', 'Promise', 'Record', 'Set', 'String', 'Symbol']);
 const pascal = (s: string): string => {
   const p = s.replace(/[^A-Za-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
-  return /^\d/.test(p) ? `_${p}` : p || 'Item';
+  return /^\d/.test(p) ? `_${p}` : BUILT_IN.has(p) ? `${p}Data` : p || 'Item';
 };
-const singular = (s: string): string => (/ies$/.test(s) ? s.replace(/ies$/, 'y') : /(ss|us)$/.test(s) ? s : s.replace(/s$/, ''));
+const singular = (s: string): string => (/ies$/.test(s) ? s.replace(/ies$/, 'y') : /(ss|x|ch|sh|tus)es$/.test(s) ? s.slice(0, -2) : /(ss|us)$/.test(s) ? s : s.replace(/s$/, ''));
 const validKey = (k: string): string => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
 
 function shapeOf(v: unknown): Shape {
@@ -58,7 +60,10 @@ function merge(a: Shape, b: Shape): Shape {
       out[i] = { kind: 'object', props };
     }
   }
-  return out.length === 1 && out[0] ? out[0] : { kind: 'union', of: out };
+  // An empty list says nothing about its items: another sample decides.
+  const known = out.filter((m) => m.kind !== 'unknown');
+  if (!known.length) return { kind: 'unknown' };
+  return known.length === 1 && known[0] ? known[0] : { kind: 'union', of: known };
 }
 
 export interface TsOptions { dates?: 'string' | 'Date'; exportKw?: boolean }
@@ -96,6 +101,7 @@ export function toTypeScript(value: unknown, rootName = 'Response', { dates = 's
   }
 
   const root = shapeOf(value);
+  if (root.kind !== 'object') used.add(pascal(rootName)); // the alias below takes this name
   const top = typeOf(root, rootName);
   const body = decls.filter((d): d is string => d !== null).join('\n\n');
   if (root.kind === 'object' && top !== 'Record<string, unknown>') return body;
@@ -106,24 +112,26 @@ export function toTypeScript(value: unknown, rootName = 'Response', { dates = 's
 export function suggestName(url: string): string {
   let segments: string[];
   try { segments = new URL(url).pathname.split('/'); } catch { return 'Response'; }
-  const last = segments.filter((s) => s && !/^\d+$/.test(s) && !/^v\d+$/.test(s) && s !== 'api').at(-1) ?? '';
+  const isId = (s: string): boolean => /^\d+$/.test(s) || /^[\da-f]{16,}$/i.test(s) || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(s);
+  const last = segments.filter((s) => s && !isId(s) && !/^v\d+$/.test(s) && s !== 'api').at(-1)?.replace(/%[\da-f]{2}/gi, ' ') ?? '';
   const words = last.replace(/\.\w+$/, '').split(/[^A-Za-z0-9]+/).filter(Boolean);
   return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') || 'Response';
 }
 
-export interface ServiceSpec { method: string; url: string; hasBody: boolean; rootName: string; isArrayRoot: boolean }
+export interface ServiceSpec { method: string; url: string; hasBody: boolean; rootName: string }
 
 // A ready-to-paste Angular service method for the request.
-export function angularService({ method, url, hasBody, rootName, isArrayRoot }: ServiceSpec): string {
+export function angularService({ method, url, hasBody, rootName }: ServiceSpec): string {
   const m = method.toLowerCase();
   const name = pascal(rootName);
   let path = url;
   let base = '';
   try { const u = new URL(url); path = u.pathname + u.search; base = u.origin; } catch { /* keep as typed */ }
-  const type = isArrayRoot ? `${name}[]` : name;
+  // The URL goes inside a template literal.
+  path = path.replace(/[`\\]|\$\{/g, '\\$&');
   const call = hasBody && m !== 'delete'
-    ? `this.http.${m}<${type}>(\`\${this.base}${path}\`, body)`
-    : `this.http.${m}<${type}>(\`\${this.base}${path}\`)`;
+    ? `this.http.${m}<${name}>(\`\${this.base}${path}\`, body)`
+    : `this.http.${m}<${name}>(\`\${this.base}${path}\`)`;
   return `import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 

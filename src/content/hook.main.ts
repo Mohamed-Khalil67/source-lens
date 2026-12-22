@@ -377,12 +377,12 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   function errorPayload(kind: ErrKind, err: unknown, extra: Partial<ErrPayload> = {}): ErrPayload {
     const isErr = !!err && typeof err === 'object' && typeof prop(err, 'message') === 'string';
     const name = isErr ? String(prop(err, 'name') ?? '') : '';
-    const msg = isErr ? `${name && name !== 'Error' ? `${name}: ` : ''}${message(err)}` : String(err);
+    const msg = isErr ? `${name && name !== 'Error' ? `${name}: ` : ''}${message(err)}` : brief(err);
     return {
       kind,
-      message: msg,
+      message: short(msg),
       stack: isErr ? String(prop(err, 'stack') ?? '') : '',
-      code: /\bNG0*(\d{1,4})\b/.exec(msg)?.[1] ?? null,
+      code: /\bNG(\d{4,5})\b/.exec(msg)?.[1] ?? null, // digits as printed: NG0100, NG01101
       time: now(),
       ...extra,
     };
@@ -411,10 +411,8 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     // Error-like objects too (Angular's HttpErrorResponse is not an Error).
     const errObj = args.find((a): a is object => !!a && typeof a === 'object' && typeof prop(a, 'message') === 'string');
     if (errObj && (!firstTime(errObj) || isHttpFailure(errObj))) return;
-    const text = args
-      .map((a) => (a instanceof Error ? a.message : typeof a === 'string' ? a : (() => { try { return JSON.stringify(a); } catch { return String(a); } })()))
-      .join(' ')
-      .replace(/^ERROR\s+/, '');
+    const text = short(formatArgs(args).map(brief).join(' ').replace(/^ERROR\s+/, '').trim());
+    if (!text && !errObj) return; // console.error() with nothing to say
     const p = errorPayload(level === 'error' ? 'console' : 'warn', errObj ?? text);
     if (errObj) p.message = text || p.message;
     if (!p.stack) p.stack = ownFrames(new Error().stack ?? '');
@@ -427,8 +425,10 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   const brief = (v: unknown): string => {
     if (typeof v === 'string') return v;
     if (v == null || typeof v !== 'object') return String(v);
-    try { const s = JSON.stringify(v); return s.length > 300 ? `${s.slice(0, 300)}…` : s; } catch { return String(v); }
+    if (v instanceof Error) return v.message;
+    try { const s = JSON.stringify(v); return s.length > 1000 ? `${s.slice(0, 1000)}…` : s; } catch { return Array.isArray(v) ? `Array(${v.length})` : 'Object {…}'; }
   };
+  const short = (s: string): string => (s.length > 2000 ? `${s.slice(0, 2000)}…` : s);
   // printf-style substitutions (%s %d %i %f %o %O %j %c), like DevTools.
   function formatArgs(args: unknown[]): unknown[] {
     const first = args[0];

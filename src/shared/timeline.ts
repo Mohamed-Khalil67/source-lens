@@ -16,6 +16,11 @@ export interface Seen { navs: NavEntry[]; net: NetEntry[]; errors: ErrorEntry[];
 
 // Query and matrix values can hold tokens: keep the names, hide the values.
 const hideValues = (text: string): string => text.replace(/([?&;][\w.[\]-]+=)[^&;#\s"')]+/g, '$1…');
+// Letters outside ASCII as letters, not %D9%85: only when they decode to
+// visible ones, so a URL can't hide or reorder what is shown.
+export const readableUrl = (url: string): string => url.replace(/(?:%[89a-f][\da-f])+/gi, (m) => {
+  try { const s = decodeURIComponent(m); return /[\p{C}\p{Z}]/u.test(s) ? m : s; } catch { return m; }
+});
 export function safeUrl(url: string): string {
   const at = url.indexOf('#');
   const head = at < 0 ? url : url.slice(0, at);
@@ -24,7 +29,7 @@ export function safeUrl(url: string): string {
   const [path = '', ...rest] = head.split('?');
   const query = rest.join('?');
   const hidden = query ? `?${query.split('&').map((p) => (p.includes('=') ? `${p.split('=')[0] ?? ''}=…` : '…')).join('&')}` : '';
-  return hideValues(path.replace(/\/\/[^/@]*@/, '//')) + hidden + route;
+  return readableUrl(hideValues(path.replace(/\/\/[^/@]*@/, '//')) + hidden) + route;
 }
 const scrub = (text: string): string => hideValues(text.replace(/\bhttps?:\/\/[^\s"')]+/g, (u) => safeUrl(u)))
   .replace(/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer …')
@@ -42,7 +47,9 @@ const valText = (v: Val | undefined): string => {
     default: return '';
   }
 };
-const clip = (s: string, n = 160): string => (s.length > n ? `${s.slice(0, n)}…` : s);
+// The start of a text, never ending in half an emoji.
+export const startOf = (s: string, n: number): string => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
+const clip = (s: string, n = 160): string => (s.length > n ? `${startOf(s, n)}…` : s);
 
 export function stepsFor(click: ClickEntry, next: number | null, seen: Seen): Step[] {
   const from = click.time - SKEW_MS;

@@ -515,6 +515,8 @@ mark { background: light-dark(#ffe58a, #6b5410); color: inherit; }
 .err-more > summary::-webkit-details-marker { display: none; }
 .err-more > summary::before { content: "▸"; display: inline-block; inline-size: 1em; color: var(--ink-3); }
 .err-more[open] > summary::before { content: "▾"; }
+/* Closed, a long message shows its first lines. */
+.err-more:not([open]) > summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .err-more .badge { font-size: 10px; vertical-align: middle; }
 .err-body { margin: 6px 0 4px; font: 400 12.5px/1.5 var(--sans); color: var(--ink); }
 .err-body .box { margin-top: 0; }

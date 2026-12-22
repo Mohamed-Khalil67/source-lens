@@ -283,7 +283,8 @@
   }
 
   // src/shared/timeline.ts
-  var clip = (s, n = 160) => s.length > n ? `${s.slice(0, n)}\u2026` : s;
+  var startOf = (s, n) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
+  var clip = (s, n = 160) => s.length > n ? `${startOf(s, n)}\u2026` : s;
   var BINDINGS = {
     click: [/\((?:click|dblclick)\)\s*=/, /\[?routerLink\]?\s*=/, /\[?href\]?\s*=/],
     change: [/\((?:change|ngModelChange|input)\)\s*=/],
@@ -315,10 +316,10 @@
   function labelOf(el) {
     if (el instanceof HTMLElement && el.isContentEditable) return "";
     const named = el.getAttribute("aria-label") || el.getAttribute("title");
-    if (named) return named.slice(0, 40);
-    if (el.matches("input,select,textarea")) return (el.getAttribute("placeholder") || el.getAttribute("name") || el.getAttribute("type") || "").slice(0, 40);
+    if (named) return startOf(named, 40);
+    if (el.matches("input,select,textarea")) return startOf(el.getAttribute("placeholder") || el.getAttribute("name") || el.getAttribute("type") || "", 40);
     const text = el.matches('button,a,[role="button"],label,summary') ? el.textContent : [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(" ");
-    return (text ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    return startOf((text ?? "").replace(/\s+/g, " ").trim(), 40);
   }
   async function lineOf(host2, el, file, events) {
     const desc = host2.describe(el);
