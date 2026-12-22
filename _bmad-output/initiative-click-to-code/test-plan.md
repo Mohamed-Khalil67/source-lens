@@ -57,6 +57,7 @@ on Linux, Windows and macOS.
 | Very long message | Folded to four lines, cut at 2000 characters | Browser |
 | More than 500 messages | Oldest rows dropped | Browser |
 | Warning logged through a dev-server wrapper | Points at the app's line | Browser |
+| Code typed at the prompt: value, `await`, error, ↑, Clear | `›` then `‹` rows | Browser |
 | Messages the browser writes itself (CORS, deprecations) | Not captured: use F12 | Known limit |
 
 ## Inspect

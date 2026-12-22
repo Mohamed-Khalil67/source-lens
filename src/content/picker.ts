@@ -344,6 +344,7 @@ export function stop(): void {
   loop();
 }
 
+export const selected = (): Element | null => selectedEl;
 export function select(el: Element): void {
   show();
   selectedEl = el;

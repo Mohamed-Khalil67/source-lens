@@ -3,7 +3,7 @@
   // src/shared/messages.ts
   var OUT = "__felens:out";
   var IN = "__felens:in";
-  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "nav"]);
+  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "nav", "eval:done"]);
   var isRecord = (v) => typeof v === "object" && v !== null;
   function parse(detail) {
     if (typeof detail !== "string") return null;
@@ -818,6 +818,7 @@
     removeEventListener("keydown", onKey, true);
     loop();
   }
+  var selected = () => selectedEl;
   function select(el) {
     show();
     selectedEl = el;
@@ -926,6 +927,8 @@
       clicks: [],
       navs: []
     };
+    const pendingEval = /* @__PURE__ */ new Map();
+    let evalSeq = 0;
     const toPanel = (e) => {
       const msg = { type: "evt", ...e };
       chrome.runtime.sendMessage(msg).catch(() => {
@@ -1025,6 +1028,13 @@
           if (state.navs.length > MAX_ACTIVITY) state.navs.shift();
           toPanel({ evt: "nav", payload: msg.payload });
           break;
+        case "eval:done": {
+          const { id, ...result } = msg.payload;
+          const respond = pendingEval.get(id);
+          pendingEval.delete(id);
+          respond?.(result);
+          break;
+        }
       }
     });
     function pageScriptUrls() {
@@ -1196,6 +1206,20 @@
           stop();
           reply(true);
           return false;
+        case "eval": {
+          const id = ++evalSeq;
+          const timer = setTimeout(() => {
+            if (!pendingEval.delete(id)) return;
+            reply({ ok: false, error: "No result after 30 s: the promise never settled." });
+          }, 3e4);
+          pendingEval.set(id, (r) => {
+            clearTimeout(timer);
+            reply(r);
+          });
+          const sel = selected();
+          rpc("eval", sel?.isConnected ? sel : null, { id, code: msg.code });
+          return true;
+        }
         case "clear:activity":
           state.clicks = [];
           state.navs = [];

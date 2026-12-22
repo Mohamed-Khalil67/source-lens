@@ -457,9 +457,11 @@ mark { background: light-dark(#ffe58a, #6b5410); color: inherit; }
 .box .link { padding: 0; border: 0; background: none; font: inherit; color: var(--js); text-align: start; cursor: pointer; text-decoration: underline; }
 
 /* ── errors ── */
-.panels:has(#panel-errors:not([hidden])) { overflow: hidden; }
-#panel-errors { height: 100%; }
-.errors { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; }
+.panels:has(#panel-console:not([hidden])) { overflow: hidden; }
+#panel-console { height: 100%; }
+/* The prompt stays at the bottom; only the messages scroll. */
+.console { display: flex; flex-direction: column; height: 100%; }
+.console > :is(.con-list, .empty) { flex: 1; min-height: 0; }
 .con-bar { padding: 6px 10px 0; }
 .con-bar .toolbar { margin: 0 0 6px; }
 .con-list { overflow: auto; }
@@ -491,6 +493,14 @@ mark { background: light-dark(#ffe58a, #6b5410); color: inherit; }
 .con-body { margin: 6px 0 4px; font: 400 12.5px/1.5 var(--sans); color: var(--ink); }
 .con-body .box { margin-top: 0; }
 #con-empty, #con-nomatch { padding: 16px 14px; text-align: start; font-size: 12.5px; }
+.con-row:is(.l-in, .l-out) .con-ico { visibility: visible; border-radius: 0; background: none; margin-top: 0; inline-size: auto; block-size: auto; color: var(--ink-3); font: 700 14px/18px var(--mono); }
+.l-in .con-ico::before { content: "›"; }
+.l-out .con-ico::before { content: "‹"; }
+.con-code { margin: 0; font: inherit; color: var(--lens); white-space: pre-wrap; }
+.con-form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: start; padding: 6px 10px 8px; background: var(--surface); border-top: 1px solid var(--line); }
+.con-prompt { font: 700 15px/26px var(--mono); color: var(--lens); }
+#con-input { resize: none; font: 12.5px/1.5 var(--mono); padding: 4px 6px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-s); min-block-size: 28px; }
+#con-input:focus { outline: 2px solid var(--lens); outline-offset: -1px; }
 
 /* ── network: Types view ── */
 .subtabs .n { font-size: 11px; color: var(--lens); font-weight: 650; }

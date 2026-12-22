@@ -88,6 +88,11 @@
           <div id="con-list" class="con-list" role="log" aria-label="Console messages"></div>
           <p class="empty" id="con-empty">Everything your app logs shows up here, with the line that wrote it.</p>
           <p class="empty" id="con-nomatch" hidden>Nothing matches this filter.</p>
+          <form id="con-form" class="con-form">
+            <span class="con-prompt" aria-hidden="true">›</span>
+            <textarea id="con-input" rows="1" spellcheck="false" autocomplete="off" aria-label="Run JavaScript in the page" placeholder="Run JavaScript, e.g. document.title"></textarea>
+            <button type="submit" class="btn small">Run</button>
+          </form>
         </div>
       </section>
 

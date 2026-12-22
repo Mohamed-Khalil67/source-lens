@@ -297,6 +297,24 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       assert.deepEqual(thrown, ['page: boom']);
     });
 
+    test('the prompt runs code in the page and marks each line', async () => {
+      await t.open('/');
+      await click('#tab-console');
+      const box = t.panel.locator('#con-input');
+      const run = async (code) => { await box.fill(code); await box.press('Enter'); };
+      const rows = () => t.panel.evaluate(() => [...document.querySelectorAll('#con-list .l-in, #con-list .l-out')]
+        .map((r) => (r.classList.contains('l-in') ? '> ' : '< ') + r.querySelector('.con-msg').textContent.trim()));
+      await run('1 + 1');
+      await run('await Promise.resolve(document.title.length > 0)');
+      await run('nope.x');
+      await t.until('three results', async () => (await rows()).filter((r) => !r.endsWith('Running…')).length === 6);
+      assert.deepEqual(await rows(), ['> 1 + 1', '< 2', '> await Promise.resolve(document.title.length > 0)', '< true', '> nope.x', '< ReferenceError: nope is not defined']);
+      await box.press('ArrowUp');
+      assert.equal(await box.inputValue(), 'nope.x');
+      await click('#con-clear');
+      await t.until('an empty console', async () => (await rows()).length === 0);
+    });
+
     test('a warning points at the app line that logged it, not at a wrapper', async () => {
       await t.open('/');
       await add().click();

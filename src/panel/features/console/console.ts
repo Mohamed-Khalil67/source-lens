@@ -1,5 +1,6 @@
 // Console tab: everything the page logs, in one list and in time order, like the
-// browser's console. Each message carries the line of your code behind it.
+// browser's console. Each message carries the line of your code behind it. A
+// prompt at the bottom runs JavaScript in the page.
 import type { LogMsg, Val } from '../../../shared/messages';
 import { isAppFrame, mapStack } from '../../../shared/sourcemap';
 import { on, emit } from '../../core/bus';
@@ -12,6 +13,8 @@ import * as errors from './errors';
 
 type Level = 'log' | 'info' | 'debug' | 'warn' | 'error';
 const MAX_ROWS = 500;
+const history: string[] = [];
+let histPos = -1;
 
 // Repeats that follow each other share a row, as in the browser's console.
 let last: { sig: string; row: HTMLElement; count: number } | null = null;
@@ -47,6 +50,17 @@ function rowFor(sig: string, level: Level, inner: string, times: number): { row:
   last = { sig, row, count: times };
   append(row);
   return { row, fresh: true };
+}
+
+// A typed line or its result, marked like the browser's console.
+function promptRow(kind: 'in' | 'out', inner: string): HTMLElement {
+  const row = document.createElement('div');
+  row.className = `con-row l-${kind}`;
+  row.innerHTML = `<span class="con-ico" aria-hidden="true"></span><div class="con-msg">${inner}</div><span class="con-src"></span>`;
+  last = null;
+  append(row);
+  emit('counts');
+  return row;
 }
 
 // ───────────── logs ─────────────
@@ -142,7 +156,7 @@ on('errors-cleared', () => {
 // ───────────── filter ─────────────
 function applyFilter(row: HTMLElement, q = input('#con-q').value.trim().toLowerCase()): void {
   // The row's text covers the message, the opened detail and the file name.
-  row.hidden = !!q && !(row.textContent ?? '').toLowerCase().includes(q);
+  row.hidden = !!q && !row.matches('.l-in, .l-out') && !(row.textContent ?? '').toLowerCase().includes(q);
 }
 function refilter(): void {
   const q = input('#con-q').value.trim().toLowerCase();
@@ -157,6 +171,31 @@ export function showErrors(): void {
   input('#con-q').value = '';
   refilter();
   $$('.con-row.l-error', list()).at(-1)?.scrollIntoView({ block: 'nearest' });
+}
+
+// ───────────── prompt ─────────────
+async function run(code: string): Promise<void> {
+  history.push(code);
+  if (history.length > 100) history.shift();
+  histPos = -1;
+  promptRow('in', `<pre class="con-code">${esc(code)}</pre>`);
+  const pending = promptRow('out', '<span class="v-null">Running…</span>');
+  const res = await send({ type: 'eval', code });
+  const msg = $('.con-msg', pending);
+  if (res == null) {
+    pending.classList.add('l-error');
+    msg.textContent = 'Not connected to the page. Reload the page and try again.';
+  } else if (res.ok) {
+    msg.innerHTML = val(res.value);
+  } else {
+    pending.classList.add('l-error');
+    msg.innerHTML = `<span class="con-text">${esc(res.error)}</span>`;
+  }
+  list().scrollTop = list().scrollHeight;
+}
+
+function grow(t: HTMLTextAreaElement): void {
+  t.rows = Math.min(8, Math.max(1, t.value.split('\n').length));
 }
 
 export function init(handlers: { request: (netId: string) => void }): void {
@@ -174,6 +213,40 @@ export function init(handlers: { request: (netId: string) => void }): void {
     const err = row?.dataset.errKey ? S.errors.get(row.dataset.errKey) : undefined;
     if (row && err) void expand(row, err);
   }, true);
+  const ta = $<HTMLTextAreaElement>('#con-input');
+  ta.addEventListener('input', () => grow(ta));
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const code = ta.value.trim();
+      if (!code) return;
+      ta.value = '';
+      grow(ta);
+      void run(code);
+      return;
+    }
+    // History: ↑/↓ when the caret is on the first/last line.
+    const before = ta.value.slice(0, ta.selectionStart);
+    const after = ta.value.slice(ta.selectionEnd);
+    if (e.key === 'ArrowUp' && !before.includes('\n') && history.length) {
+      e.preventDefault();
+      histPos = histPos < 0 ? history.length - 1 : Math.max(0, histPos - 1);
+      ta.value = history[histPos] ?? '';
+      grow(ta);
+    } else if (e.key === 'ArrowDown' && !after.includes('\n') && histPos >= 0) {
+      e.preventDefault();
+      histPos = histPos + 1 < history.length ? histPos + 1 : -1;
+      ta.value = histPos < 0 ? '' : history[histPos] ?? '';
+      grow(ta);
+    } else if (e.key === 'l' && e.ctrlKey) {
+      e.preventDefault();
+      $('#con-clear').click();
+    }
+  });
+  $('#con-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  });
   list().addEventListener('click', (e) => {
     const b = closest(e, 'button[data-net-id]');
     if (b) openRequest(b.dataset.netId ?? '');

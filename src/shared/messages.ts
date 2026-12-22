@@ -66,6 +66,9 @@ export interface ErrUpdate { key: string; count: number; last: number }
 export type LogLevel = 'log' | 'info' | 'debug' | 'warn' | 'error';
 export interface LogMsg { id: string; level: LogLevel; args: Val[]; time: number; stack: string }
 
+export type EvalResult = { ok: true; value: Val } | { ok: false; error: string; stack?: string };
+export type EvalDone = EvalResult & { id: number };
+
 // ───────────── framework / inspect ─────────────
 // How the page reached the browser. Decides whether the absence of API calls
 // is a bug or the point: an SSR/SSG page fetches on the server.
@@ -163,16 +166,19 @@ export type PageEvent =
   | { type: 'net:end'; payload: NetEnd }
   | { type: 'err'; payload: ErrPayload }
   | { type: 'log'; payload: LogMsg }
-  | { type: 'nav'; payload: NavEntry };
+  | { type: 'nav'; payload: NavEntry }
+  | { type: 'eval:done'; payload: EvalDone };
 
 export type PageRequest = {
-  type: 'detect' | 'owner' | 'inspect' | 'hover' | 'applyChanges';
+  type: 'detect' | 'owner' | 'inspect' | 'hover' | 'applyChanges' | 'eval';
   rid: number;
   q: string | null;
+  id?: number;
+  code?: string;
 };
 
-const PAGE_EVENTS = new Set<string>(['reply', 'framework', 'net:start', 'net:end', 'err', 'log', 'nav']);
-const PAGE_REQUESTS = new Set<string>(['detect', 'owner', 'inspect', 'hover', 'applyChanges']);
+const PAGE_EVENTS = new Set<string>(['reply', 'framework', 'net:start', 'net:end', 'err', 'log', 'nav', 'eval:done']);
+const PAGE_REQUESTS = new Set<string>(['detect', 'owner', 'inspect', 'hover', 'applyChanges', 'eval']);
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
@@ -253,6 +259,7 @@ export interface PanelRpc {
   'picker:toggle': { req: { type: 'picker:toggle' }; res: boolean };
   'picker:start': { req: { type: 'picker:start' }; res: boolean };
   'picker:stop': { req: { type: 'picker:stop' }; res: boolean };
+  eval: { req: { type: 'eval'; code: string }; res: EvalResult };
   'clear:activity': { req: { type: 'clear:activity' }; res: boolean };
   'clear:net': { req: { type: 'clear:net' }; res: boolean };
   'clear:errors': { req: { type: 'clear:errors' }; res: boolean };

@@ -3,7 +3,7 @@
   // src/shared/messages.ts
   var OUT = "__felens:out";
   var IN = "__felens:in";
-  var PAGE_REQUESTS = /* @__PURE__ */ new Set(["detect", "owner", "inspect", "hover", "applyChanges"]);
+  var PAGE_REQUESTS = /* @__PURE__ */ new Set(["detect", "owner", "inspect", "hover", "applyChanges", "eval"]);
   var isRecord = (v) => typeof v === "object" && v !== null;
   function parse(detail) {
     if (typeof detail !== "string") return null;
@@ -472,6 +472,38 @@
         return prev.apply(this, args);
       };
     }
+    const indirectEval = eval;
+    async function runEval(id, code) {
+      try {
+        let result;
+        if (/\bawait\b/.test(code)) {
+          try {
+            result = indirectEval(`(async () => (${code}
+))()`);
+          } catch (e) {
+            if (!(e instanceof SyntaxError)) throw e;
+            result = indirectEval(`(async () => {${code}
+})()`);
+          }
+        } else {
+          result = indirectEval(code);
+        }
+        if (result instanceof Promise) result = await result;
+        emit({ type: "eval:done", payload: { id, ok: true, value: serialize(result, 0) } });
+      } catch (e) {
+        const blocked = e instanceof EvalError || /unsafe-eval|Content Security Policy/i.test(message(e));
+        const name = e instanceof Error ? e.name : "Error";
+        emit({
+          type: "eval:done",
+          payload: {
+            id,
+            ok: false,
+            error: blocked ? "This page blocks running code (its Content-Security-Policy has no unsafe-eval)." : `${name}: ${message(e)}`,
+            stack: e instanceof Error ? e.stack ?? "" : ""
+          }
+        });
+      }
+    }
     const describeEl = (el) => {
       if (!el) return "";
       let s = el.localName;
@@ -646,6 +678,10 @@
           case "inspect":
           case "hover":
             reply(target ? inspect(target, msg.type === "inspect") : null);
+            break;
+          case "eval":
+            if (target) window.$0 = target;
+            void runEval(msg.id ?? 0, msg.code ?? "");
             break;
           case "applyChanges": {
             const found = target ? hostComponentOf(target) : null;

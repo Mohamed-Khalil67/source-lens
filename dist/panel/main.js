@@ -844,6 +844,8 @@ function explain(e) {
 
 // src/panel/features/console/console.ts
 var MAX_ROWS = 500;
+var history = [];
+var histPos = -1;
 var last = null;
 var seen = /* @__PURE__ */ new Map();
 var openRequest = () => {
@@ -873,6 +875,15 @@ function rowFor(sig, level, inner, times) {
   last = { sig, row, count: times };
   append(row);
   return { row, fresh: true };
+}
+function promptRow(kind, inner) {
+  const row = document.createElement("div");
+  row.className = `con-row l-${kind}`;
+  row.innerHTML = `<span class="con-ico" aria-hidden="true"></span><div class="con-msg">${inner}</div><span class="con-src"></span>`;
+  last = null;
+  append(row);
+  emit("counts");
+  return row;
 }
 async function locate(row, stack) {
   if (!stack) return;
@@ -944,7 +955,7 @@ on("errors-cleared", () => {
   emit("counts");
 });
 function applyFilter(row, q = input("#con-q").value.trim().toLowerCase()) {
-  row.hidden = !!q && !(row.textContent ?? "").toLowerCase().includes(q);
+  row.hidden = !!q && !row.matches(".l-in, .l-out") && !(row.textContent ?? "").toLowerCase().includes(q);
 }
 function refilter() {
   const q = input("#con-q").value.trim().toLowerCase();
@@ -959,6 +970,28 @@ function showErrors() {
   refilter();
   $$(".con-row.l-error", list()).at(-1)?.scrollIntoView({ block: "nearest" });
 }
+async function run(code) {
+  history.push(code);
+  if (history.length > 100) history.shift();
+  histPos = -1;
+  promptRow("in", `<pre class="con-code">${esc(code)}</pre>`);
+  const pending = promptRow("out", '<span class="v-null">Running\u2026</span>');
+  const res = await send({ type: "eval", code });
+  const msg = $(".con-msg", pending);
+  if (res == null) {
+    pending.classList.add("l-error");
+    msg.textContent = "Not connected to the page. Reload the page and try again.";
+  } else if (res.ok) {
+    msg.innerHTML = val(res.value);
+  } else {
+    pending.classList.add("l-error");
+    msg.innerHTML = `<span class="con-text">${esc(res.error)}</span>`;
+  }
+  list().scrollTop = list().scrollHeight;
+}
+function grow(t) {
+  t.rows = Math.min(8, Math.max(1, t.value.split("\n").length));
+}
 function init2(handlers) {
   openRequest = handlers.request;
   input("#con-q").addEventListener("input", refilter);
@@ -972,6 +1005,39 @@ function init2(handlers) {
     const err = row?.dataset.errKey ? S.errors.get(row.dataset.errKey) : void 0;
     if (row && err) void expand(row, err);
   }, true);
+  const ta = $("#con-input");
+  ta.addEventListener("input", () => grow(ta));
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      const code = ta.value.trim();
+      if (!code) return;
+      ta.value = "";
+      grow(ta);
+      void run(code);
+      return;
+    }
+    const before = ta.value.slice(0, ta.selectionStart);
+    const after = ta.value.slice(ta.selectionEnd);
+    if (e.key === "ArrowUp" && !before.includes("\n") && history.length) {
+      e.preventDefault();
+      histPos = histPos < 0 ? history.length - 1 : Math.max(0, histPos - 1);
+      ta.value = history[histPos] ?? "";
+      grow(ta);
+    } else if (e.key === "ArrowDown" && !after.includes("\n") && histPos >= 0) {
+      e.preventDefault();
+      histPos = histPos + 1 < history.length ? histPos + 1 : -1;
+      ta.value = histPos < 0 ? "" : history[histPos] ?? "";
+      grow(ta);
+    } else if (e.key === "l" && e.ctrlKey) {
+      e.preventDefault();
+      $("#con-clear").click();
+    }
+  });
+  $("#con-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  });
   list().addEventListener("click", (e) => {
     const b = closest(e, "button[data-net-id]");
     if (b) openRequest(b.dataset.netId ?? "");

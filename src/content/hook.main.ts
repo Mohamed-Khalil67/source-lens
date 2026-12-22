@@ -31,7 +31,7 @@ interface NgDef {
   standalone?: boolean;
 }
 declare global {
-  interface Window { ng?: NgDebugApi; Zone?: unknown; __feLensHooked?: boolean }
+  interface Window { ng?: NgDebugApi; Zone?: unknown; $0?: Element; __feLensHooked?: boolean }
   interface ErrorConstructor { stackTraceLimit: number } // V8
 }
 
@@ -495,6 +495,35 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     };
   }
 
+  // Run code typed in the Console tab, in the page's global scope. Code that
+  // uses `await` runs inside an async function. `$0` is the picked element.
+  const indirectEval = eval;
+  async function runEval(id: number, code: string): Promise<void> {
+    try {
+      let result: unknown;
+      if (/\bawait\b/.test(code)) {
+        try { result = indirectEval(`(async () => (${code}\n))()`); }
+        catch (e) { if (!(e instanceof SyntaxError)) throw e; result = indirectEval(`(async () => {${code}\n})()`); }
+      } else {
+        result = indirectEval(code);
+      }
+      if (result instanceof Promise) result = await result;
+      emit({ type: 'eval:done', payload: { id, ok: true, value: serialize(result, 0) } });
+    } catch (e) {
+      const blocked = e instanceof EvalError || /unsafe-eval|Content Security Policy/i.test(message(e));
+      const name = e instanceof Error ? e.name : 'Error';
+      emit({
+        type: 'eval:done',
+        payload: {
+          id,
+          ok: false,
+          error: blocked ? 'This page blocks running code (its Content-Security-Policy has no unsafe-eval).' : `${name}: ${message(e)}`,
+          stack: e instanceof Error ? e.stack ?? '' : '',
+        },
+      });
+    }
+  }
+
   // ───────────── Angular adapter ─────────────
   const describeEl = (el: Element | null | undefined): string => {
     if (!el) return '';
@@ -655,6 +684,11 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
           break;
         }
         case 'inspect': case 'hover': reply(target ? inspect(target, msg.type === 'inspect') : null); break;
+        case 'eval':
+          // Read $0 now: the bridge removes the marker attribute right after dispatch.
+          if (target) window.$0 = target;
+          void runEval(msg.id ?? 0, msg.code ?? '');
+          break;
         case 'applyChanges': {
           const found = target ? hostComponentOf(target) : null;
           if (found) window.ng?.applyChanges?.(found.cmp);
