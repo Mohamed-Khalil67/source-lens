@@ -96,8 +96,8 @@ function parseOpenRequest(m) {
   return { type: "open-in-ide", file, line, col, tabId };
 }
 async function tabFor(sender, req) {
-  if (sender.tab) return sender.tab;
-  if (req.tabId == null) return null;
+  const fromPanel = sender.url?.startsWith(chrome.runtime.getURL("")) ?? false;
+  if (!fromPanel || req.tabId == null) return sender.tab ?? null;
   return chrome.tabs.get(req.tabId).catch(() => null);
 }
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

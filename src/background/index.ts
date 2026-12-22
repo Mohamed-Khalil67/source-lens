@@ -29,10 +29,12 @@ function parseOpenRequest(m: Record<string, unknown>): OpenInIdeRequest | null {
 }
 
 // The tab a request is about: the content script's own tab, or the tab the
-// side panel names.
+// panel names. The panel has a tab of its own when opened as a page
+// (`?tabId=`), so an extension page's choice wins. A content script can't
+// choose.
 async function tabFor(sender: chrome.runtime.MessageSender, req: OpenInIdeRequest): Promise<chrome.tabs.Tab | null> {
-  if (sender.tab) return sender.tab;
-  if (req.tabId == null) return null;
+  const fromPanel = sender.url?.startsWith(chrome.runtime.getURL('')) ?? false;
+  if (!fromPanel || req.tabId == null) return sender.tab ?? null;
   return chrome.tabs.get(req.tabId).catch(() => null);
 }
 

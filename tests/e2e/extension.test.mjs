@@ -1,7 +1,8 @@
 // The built extension against a small Angular app, in a real browser.
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { lineOf, start } from './harness.mjs';
+import { FIXTURE, lineOf, start } from './harness.mjs';
 
 const CARD = 'src/app/products/product-card.component.html';
 const LIST_HTML = 'src/app/products/product-list.component.html';
@@ -133,6 +134,31 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
     assert.deepEqual(await t.clicks(), []);
     await add().click(); // a plain click still works afterwards
     await card(/Page changed to/);
+  });
+
+  test('file links in the panel open their file and line', async () => {
+    await t.open('/', { loggedIn: true });
+    await add().click();
+    await card(/POST .*\/cart → 200/);
+    await t.until('the call site', async () => (await rows()).some((r) => /^POST cart .*product-list/.test(r)));
+
+    // Clicks the element the expression finds, and returns what the IDE was asked for.
+    const follow = async (expression) => {
+      t.opened.length = 0;
+      await t.until(expression, () => t.panel.evaluate((e) => !!eval(e), expression));
+      await t.panel.evaluate((e) => eval(e).click(), expression);
+      await t.until(`the IDE request from ${expression}`, () => t.opened.length > 0);
+      return t.opened[0];
+    };
+    // The full path: without the project folder WebStorm is asked for a relative one.
+    const asked = (file, line) => new RegExp(`file=${path.join(FIXTURE, file).replaceAll('.', '\\.')}&line=${line}&`);
+    const postRow = "[...document.querySelectorAll('#net-rows tr')].find((r) => r.querySelector('.nm').textContent.includes('POST'))";
+
+    assert.match(await follow("document.querySelector('#act-list .where .file-link')"), asked(CARD, clickLine()));
+    assert.match(await follow(`${postRow}.querySelector('.site .file-link')`), asked(LIST_TS, lineOf(LIST_TS, 'this.cart.add(id)')));
+    await t.panel.evaluate((row) => eval(row).querySelector('.row-open').click(), postRow);
+    assert.match(await follow("document.querySelector('#net-detail .tab-body [data-open-file]')"), asked(LIST_TS, lineOf(LIST_TS, 'this.cart.add(id)')));
+    await t.panel.evaluate(() => document.querySelector('#net-detail [data-act="back"]').click());
   });
 
   test('neither the app nor the panel threw', () => { assert.deepEqual(t.errors, []); });
