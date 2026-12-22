@@ -64,6 +64,23 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     return stack;
   };
 
+  // ───────────── page changes (router navigations) ─────────────
+  let lastUrl = location.href;
+  const noteUrl = (): void => {
+    if (location.href === lastUrl) return;
+    lastUrl = location.href;
+    emit({ type: 'nav', payload: { id: nextId(), time: now(), url: lastUrl } });
+  };
+  for (const name of ['pushState', 'replaceState'] as const) {
+    const original = History.prototype[name];
+    History.prototype[name] = function (this: History, ...args: Parameters<History['pushState']>): void {
+      original.apply(this, args);
+      try { noteUrl(); } catch { /* never throw into the page */ }
+    };
+  }
+  addEventListener('popstate', noteUrl);
+  addEventListener('hashchange', noteUrl);
+
   // ───────────── value serialization ─────────────
   const signalSym = (v: object): symbol | undefined => Object.getOwnPropertySymbols(v).find((s) => s.description === 'SIGNAL');
 
@@ -313,7 +330,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     return (origOpen as (...a: unknown[]) => void).call(this, method, url, ...rest);
   };
   XHR.setRequestHeader = function (this: XMLHttpRequest, k: string, v: string) {
-    try { xhrInfo.get(this)?.reqHeaders.push([k, v]); } catch { /* ignore */ }
+    try { xhrInfo.get(this)?.reqHeaders.push([String(k), String(v)]); } catch { /* ignore */ }
     return origSetHeader.call(this, k, v);
   };
   XHR.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
@@ -321,6 +338,9 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     if (info && !IGNORE_URL.test(info.url)) {
       const id = nextId();
       emit({ type: 'net:start', payload: { id, kind: 'xhr', url: info.url, method: info.method, start: now(), reqHeaders: info.reqHeaders, reqBody: describeBody(body), initiator: captureStack() } });
+      // Status 0 alone can't tell a cancelled request from a blocked one.
+      let aborted = false;
+      this.addEventListener('abort', () => { aborted = true; });
       this.addEventListener('loadend', () => {
         try {
           const resHeaders = (this.getAllResponseHeaders() || '')
@@ -330,7 +350,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
           if (this.responseType === '' || this.responseType === 'text') resBody = clip(this.responseText);
           else if (this.responseType === 'json') resBody = clip(JSON.stringify(this.response));
           else resBody = { text: '', note: this.responseType };
-          emit({ type: 'net:end', payload: { id, status: this.status, statusText: this.status === 0 ? 'failed' : this.statusText, end: now(), resHeaders, resBody, size: resBody.text.length } });
+          emit({ type: 'net:end', payload: { id, status: this.status, statusText: this.status === 0 ? (aborted ? 'aborted' : 'failed') : this.statusText, end: now(), resHeaders, resBody, size: resBody.text.length } });
         } catch { /* ignore */ }
       });
     }
@@ -363,7 +383,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
       message: msg,
       stack: isErr ? String(prop(err, 'stack') ?? '') : '',
       code: /\bNG0*(\d{1,4})\b/.exec(msg)?.[1] ?? null,
-      time: Date.now(),
+      time: now(),
       ...extra,
     };
   }
@@ -427,7 +447,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   }
   let logWindow = 0, logCount = 0, logDropped = 0;
   function emitLog(level: LogLevel, args: unknown[]): void {
-    const t = Date.now();
+    const t = now();
     if (t - logWindow > 1000) {
       if (logDropped) emit({ type: 'log', payload: { id: nextId(), level: 'warn', args: [{ t: 'str', v: `Source Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: '' } });
       logWindow = t; logCount = 0; logDropped = 0;
@@ -635,6 +655,14 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     try {
       switch (msg.type) {
         case 'detect': reply(framework()); break;
+        case 'owner': {
+          // The file of the component whose template holds the element. No
+          // signals or getters are read, unlike 'inspect'.
+          let cur = target ? hostComponentOf(target) : null;
+          if (cur?.isHost) { const up = parentOf(cur.host); cur = up ? hostComponentOf(up) : null; }
+          reply(cur ? ngDef(cur.cmp)?.debugInfo?.filePath ?? null : null);
+          break;
+        }
         case 'inspect': case 'hover': reply(target ? inspect(target, msg.type === 'inspect') : null); break;
         case 'applyChanges': {
           const found = target ? hostComponentOf(target) : null;

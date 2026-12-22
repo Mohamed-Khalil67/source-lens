@@ -210,11 +210,12 @@ function ensureRow(n: NetEntry): void {
   const row = tr;
   if (isTransfer(n)) return; // no browser call stack: nothing to map
   void callSite(n).then(async (site) => {
-    const written = site.at ? undefined : (await definitionsOf(n))[0];
+    const all = site.at ? [] : await definitionsOf(n);
+    const written = all[0];
     const line = row.querySelector('.site-line');
     if (line && row.dataset.id === n.id) {
       line.innerHTML = written
-        ? `<span class="site">${fileLink(written.file, written.line, 1, `${base(written.file)}:${written.line}`)} <span class="dim">matched by URL</span></span>`
+        ? `<span class="site">${fileLink(written.file, written.line, 1, `${base(written.file)}:${written.line}`)} <span class="dim">${all.length > 1 ? `1 of ${all.length} matches by URL` : 'matched by URL'}</span></span>`
         : siteHtml(site);
     }
   });
@@ -246,6 +247,8 @@ function syncRows(): void {
 
 export function clear(): void {
   S.net.clear();
+  defCache.clear(); // a reload can move lines
+  siteCache.clear();
   dupCounts.clear();
   for (const tr of rows.values()) tr.remove();
   rows.clear();
@@ -574,7 +577,7 @@ function step(dir: 1 | -1): void {
 const shellQuote = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`;
 function asCurl(n: NetEntry): string {
   const parts = [`curl ${shellQuote(n.url)}`];
-  if (n.method !== 'GET') parts.push(`-X ${n.method}`);
+  if (n.method !== 'GET') parts.push(`-X ${shellQuote(n.method)}`);
   for (const [k, v] of n.reqHeaders) parts.push(`-H ${shellQuote(`${k}: ${v}`)}`);
   if (n.reqBody?.text) parts.push(`--data-raw ${shellQuote(n.reqBody.text)}`);
   return parts.join(' \\\n  ');
@@ -624,7 +627,10 @@ export function init(): void {
     if (tab && isDetailTab(t)) {
       detailTab = t;
       for (const x of $$('[data-tab]', detail)) x.setAttribute('aria-selected', String(x === tab));
-      void tabBody(n, t).then((html) => { $('.tab-body', detail).innerHTML = html; });
+      void tabBody(n, t).then((html) => {
+        // A slower, earlier tab or call must not overwrite what is shown now.
+        if (detailTab === t && selectedId === n.id) $('.tab-body', detail).innerHTML = html;
+      });
       return;
     }
     const c = closest(e, '[data-copy]');

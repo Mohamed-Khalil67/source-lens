@@ -36,9 +36,13 @@ export function findHttpCalls(source: string): HttpCall[] {
     if (i < 0 || text[i] !== '(') continue;
     let rest = text.slice(i + 1, i + 600);
     if (m[3] === 'httpResource') rest = rest.replace(/^\s*\(\s*\)\s*=>\s*\(?\s*(?:\{\s*url\s*:)?/, '');
+    // `this.api + '/products'`: the part before the literal is the base URL.
+    rest = rest.replace(/^\s*[\w$.]+(?:\(\s*\))?\s*\+\s*(?=['"`])/, '');
     const s = STRING.exec(rest);
-    const url = s?.[1] ?? s?.[2] ?? s?.[3];
+    let url = s?.[1] ?? s?.[2] ?? s?.[3];
     if (url === undefined) continue;
+    // `'/users/' + id`: the added part is one more segment.
+    if (url.endsWith('/') && /^\s*\+/.test(rest.slice(s?.[0].length ?? 0))) url += '${}';
     // `params.get('id')` is not a request: want an HTTP client, or a URL with a slash.
     if (m[2] && !/http/i.test(m[1] ?? '') && !url.includes('/')) continue;
     let method = (m[2] ?? '').toUpperCase();
@@ -55,8 +59,10 @@ const segments = (path: string): string[] => path.split('/').filter(Boolean);
 // that agree, reading from the end. `${…}` stands for any one segment, and a
 // leading one (`${apiUrl}/products`) for the base URL. 0 means no match.
 export function matchScore(written: string, sent: string): number {
-  let path: string;
-  try { path = new URL(sent).pathname; } catch { return 0; }
+  let path: string, host: string;
+  try { ({ pathname: path, host } = new URL(sent)); } catch { return 0; }
+  const named = /^https?:\/\/([^/${]+)(?=\/|$)/.exec(written)?.[1];
+  if (named && named !== host) return 0;
   const clean = written.replace(/\$\{[^}]*\}/g, '*').split(/[?#]/)[0] ?? '';
   const want = segments(clean.replace(/^https?:\/\/[^/]+/, '').replace(/^\*(?=\/)/, ''));
   const have = segments(path);

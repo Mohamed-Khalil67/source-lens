@@ -60,12 +60,21 @@
     <div class="tablist" focusgroup="tablist nomemory" aria-label="Source Lens views">
       <button type="button" role="tab" id="tab-console" aria-selected="true" focusgroupstart>Console <span class="count" id="con-count"></span> <span class="count bad" id="con-err"></span></button>
       <button type="button" role="tab" id="tab-network">Network <span class="count" id="net-count"></span> <span class="count bad" id="net-fail"></span></button>
-      <button type="button" role="tab" id="tab-inspect">Inspect</button>
+      <button type="button" role="tab" id="tab-clicks">Clicks <span class="count" id="act-count"></span></button>
+    <button type="button" role="tab" id="tab-inspect">Inspect</button>
       <button type="button" role="tab" id="tab-requests">Requests</button>
     </div>
 
     <main class="panels">
-      <section role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" hidden>
+      <section role="tabpanel" id="panel-clicks" aria-labelledby="tab-clicks" hidden>
+    <div class="wrap">
+      <div class="typebar"><p class="note" id="act-note" hidden>What followed each click, linked by timing only. Reports hide query values; check console text before sharing.</p><button type="button" class="btn ghost small" id="act-clear">Clear</button></div>
+      <div id="act-list"></div>
+      <p class="empty" id="act-empty">Click something in your app. Each click appears here with its template line and what followed: page changes, requests, errors and console messages.</p>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" hidden>
         <div class="wrap" id="inspect"></div>
       </section>
 

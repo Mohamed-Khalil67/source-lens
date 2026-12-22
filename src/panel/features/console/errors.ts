@@ -31,6 +31,7 @@ export function update(p: ErrUpdate): void {
   if (!e) return;
   e.count = p.count;
   e.last = p.last;
+  e.times = [...(e.times ?? [e.first]), p.last].slice(-20);
   emit('error', e);
 }
 

@@ -59,7 +59,7 @@ export interface ErrPayload {
   col?: number;
   netId?: string;
 }
-export interface ErrorEntry extends ErrPayload { key: string; count: number; first: number; last: number }
+export interface ErrorEntry extends ErrPayload { key: string; count: number; first: number; last: number; times?: number[] }
 export interface ErrUpdate { key: string; count: number; last: number }
 
 // ───────────── console ─────────────
@@ -172,6 +172,10 @@ export interface Selection {
   css: CssAnalysis | null;
 }
 
+// ───────────── clicks and page changes ─────────────
+export interface ClickEntry { id: string; time: number; url: string; tag: string; label: string; file: string | null; line: number | null; exact: boolean; code: string; bound: boolean }
+export interface NavEntry { id: string; time: number; url: string }
+
 // ───────────── page world → isolated world ─────────────
 export const OUT = '__felens:out';
 export const IN = '__felens:in';
@@ -183,18 +187,19 @@ export type PageEvent =
   | { type: 'net:end'; payload: NetEnd }
   | { type: 'err'; payload: ErrPayload }
   | { type: 'log'; payload: LogMsg }
+  | { type: 'nav'; payload: NavEntry }
   | { type: 'eval:done'; payload: EvalDone };
 
 export type PageRequest = {
-  type: 'detect' | 'inspect' | 'hover' | 'applyChanges' | 'eval';
+  type: 'detect' | 'owner' | 'inspect' | 'hover' | 'applyChanges' | 'eval';
   rid: number;
   q: string | null;
   id?: number;
   code?: string;
 };
 
-const PAGE_EVENTS = new Set<string>(['reply', 'framework', 'net:start', 'net:end', 'err', 'log', 'eval:done']);
-const PAGE_REQUESTS = new Set<string>(['detect', 'inspect', 'hover', 'applyChanges', 'eval']);
+const PAGE_EVENTS = new Set<string>(['reply', 'framework', 'net:start', 'net:end', 'err', 'log', 'nav', 'eval:done']);
+const PAGE_REQUESTS = new Set<string>(['detect', 'owner', 'inspect', 'hover', 'applyChanges', 'eval']);
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
@@ -203,10 +208,32 @@ function parse(detail: unknown): unknown {
   try { return JSON.parse(detail); } catch { return null; }
 }
 
+const METHOD = /^[A-Za-z][A-Za-z-]{0,31}$/;
+const isPairs = (v: unknown): boolean => Array.isArray(v) && v.every((p) => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string');
+const isVal = (v: unknown): boolean => isRecord(v) && typeof v.t === 'string';
+
+// The fields the extension calls methods on or prints as numbers. A wrong type
+// there would break a tab or put page markup into the panel.
+function wellFormed(type: string, p: Record<string, unknown>): boolean {
+  const str = (k: string): boolean => typeof p[k] === 'string';
+  const num = (k: string): boolean => Number.isFinite(p[k]);
+  switch (type) {
+    case 'net:start':
+      return str('id') && str('url') && str('method') && METHOD.test(String(p.method)) && num('start') && str('initiator') && isPairs(p.reqHeaders);
+    case 'net:end':
+      return str('id') && num('status') && (p.end === undefined || num('end')) && (p.resHeaders === undefined || isPairs(p.resHeaders));
+    case 'err': return str('message') && str('stack') && num('time');
+    case 'log': return str('id') && num('time') && str('stack') && Array.isArray(p.args) && p.args.every(isVal);
+    case 'nav': return str('id') && num('time') && str('url');
+    default: return true;
+  }
+}
+
 // Any script on the page can dispatch these events, so check the shape before use.
 export function readPageEvent(detail: unknown): PageEvent | null {
   const m = parse(detail);
   if (!isRecord(m) || typeof m.type !== 'string' || !PAGE_EVENTS.has(m.type) || !isRecord(m.payload)) return null;
+  if (!wellFormed(m.type, m.payload)) return null;
   // Shape checked: known discriminant with an object payload, produced by our hook.
   return m as PageEvent;
 }
@@ -227,6 +254,8 @@ export type PanelEvent =
   | { evt: 'err:update'; payload: ErrUpdate }
   | { evt: 'log'; payload: LogMsg }
   | { evt: 'selection'; payload: Selection }
+  | { evt: 'click'; payload: ClickEntry }
+  | { evt: 'nav'; payload: NavEntry }
   | { evt: 'picker'; payload: { active: boolean } };
 export type RuntimeEvent = { type: 'evt' } & PanelEvent;
 export type BadgeMsg = { type: 'badge'; errors: number };
@@ -238,6 +267,8 @@ export interface Snapshot {
   net: NetEntry[];
   errors: ErrorEntry[];
   logs: LogMsg[];
+  clicks: ClickEntry[];
+  navs: NavEntry[];
   selection: Selection | null;
   picking: boolean;
 }
@@ -250,6 +281,7 @@ export interface PanelRpc {
   'picker:start': { req: { type: 'picker:start' }; res: boolean };
   'picker:stop': { req: { type: 'picker:stop' }; res: boolean };
   eval: { req: { type: 'eval'; code: string }; res: EvalResult };
+  'clear:activity': { req: { type: 'clear:activity' }; res: boolean };
   'clear:logs': { req: { type: 'clear:logs' }; res: boolean };
   'clear:net': { req: { type: 'clear:net' }; res: boolean };
   'clear:errors': { req: { type: 'clear:errors' }; res: boolean };

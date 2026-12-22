@@ -2,7 +2,7 @@
 import type { NetEntry } from '../../shared/messages';
 import type { PanelError } from './state';
 
-export type TabName = 'inspect' | 'console' | 'network' | 'requests';
+export type TabName = 'inspect' | 'console' | 'network' | 'requests' | 'clicks';
 export interface BusEvents {
   counts: undefined;
   error: PanelError;

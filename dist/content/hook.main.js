@@ -3,7 +3,7 @@
   // src/shared/messages.ts
   var OUT = "__felens:out";
   var IN = "__felens:in";
-  var PAGE_REQUESTS = /* @__PURE__ */ new Set(["detect", "inspect", "hover", "applyChanges", "eval"]);
+  var PAGE_REQUESTS = /* @__PURE__ */ new Set(["detect", "owner", "inspect", "hover", "applyChanges", "eval"]);
   var isRecord = (v) => typeof v === "object" && v !== null;
   function parse(detail) {
     if (typeof detail !== "string") return null;
@@ -44,6 +44,24 @@
       Error.stackTraceLimit = limit;
       return stack;
     };
+    let lastUrl = location.href;
+    const noteUrl = () => {
+      if (location.href === lastUrl) return;
+      lastUrl = location.href;
+      emit({ type: "nav", payload: { id: nextId(), time: now(), url: lastUrl } });
+    };
+    for (const name of ["pushState", "replaceState"]) {
+      const original = History.prototype[name];
+      History.prototype[name] = function(...args) {
+        original.apply(this, args);
+        try {
+          noteUrl();
+        } catch {
+        }
+      };
+    }
+    addEventListener("popstate", noteUrl);
+    addEventListener("hashchange", noteUrl);
     const signalSym = (v) => Object.getOwnPropertySymbols(v).find((s) => s.description === "SIGNAL");
     function serialize(value, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
       try {
@@ -295,7 +313,7 @@
     };
     XHR.setRequestHeader = function(k, v) {
       try {
-        xhrInfo.get(this)?.reqHeaders.push([k, v]);
+        xhrInfo.get(this)?.reqHeaders.push([String(k), String(v)]);
       } catch {
       }
       return origSetHeader.call(this, k, v);
@@ -305,6 +323,10 @@
       if (info2 && !IGNORE_URL.test(info2.url)) {
         const id = nextId();
         emit({ type: "net:start", payload: { id, kind: "xhr", url: info2.url, method: info2.method, start: now(), reqHeaders: info2.reqHeaders, reqBody: describeBody(body), initiator: captureStack() } });
+        let aborted = false;
+        this.addEventListener("abort", () => {
+          aborted = true;
+        });
         this.addEventListener("loadend", () => {
           try {
             const resHeaders = (this.getAllResponseHeaders() || "").trim().split(/[\r\n]+/).filter(Boolean).map((line) => {
@@ -315,7 +337,7 @@
             if (this.responseType === "" || this.responseType === "text") resBody = clip(this.responseText);
             else if (this.responseType === "json") resBody = clip(JSON.stringify(this.response));
             else resBody = { text: "", note: this.responseType };
-            emit({ type: "net:end", payload: { id, status: this.status, statusText: this.status === 0 ? "failed" : this.statusText, end: now(), resHeaders, resBody, size: resBody.text.length } });
+            emit({ type: "net:end", payload: { id, status: this.status, statusText: this.status === 0 ? aborted ? "aborted" : "failed" : this.statusText, end: now(), resHeaders, resBody, size: resBody.text.length } });
           } catch {
           }
         });
@@ -343,7 +365,7 @@
         message: msg,
         stack: isErr ? String(prop(err, "stack") ?? "") : "",
         code: /\bNG0*(\d{1,4})\b/.exec(msg)?.[1] ?? null,
-        time: Date.now(),
+        time: now(),
         ...extra
       };
     }
@@ -404,7 +426,7 @@
     }
     let logWindow = 0, logCount = 0, logDropped = 0;
     function emitLog(level, args) {
-      const t = Date.now();
+      const t = now();
       if (t - logWindow > 1e3) {
         if (logDropped) emit({ type: "log", payload: { id: nextId(), level: "warn", args: [{ t: "str", v: `Source Lens skipped ${logDropped} console messages (more than 300 per second).` }], time: t, stack: "" } });
         logWindow = t;
@@ -631,6 +653,15 @@
           case "detect":
             reply(framework());
             break;
+          case "owner": {
+            let cur = target ? hostComponentOf(target) : null;
+            if (cur?.isHost) {
+              const up = parentOf(cur.host);
+              cur = up ? hostComponentOf(up) : null;
+            }
+            reply(cur ? ngDef(cur.cmp)?.debugInfo?.filePath ?? null : null);
+            break;
+          }
           case "inspect":
           case "hover":
             reply(target ? inspect(target, msg.type === "inspect") : null);

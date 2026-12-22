@@ -168,6 +168,9 @@ export function findTemplateLine(text: string, desc: ElementDesc): { line: numbe
 // Template for a component: an external .html next to the .ts, or the inline
 // `template:` inside the .ts file. `scripts` are the page's script URLs.
 export async function templateFor(tsFile: string, scripts: string[]): Promise<{ file: string; text: string; inline?: boolean } | null> {
+  // A component with an inline template must not pick up a same-named .html elsewhere.
+  const own = await findSource(tsFile, scripts);
+  if (own != null && /\btemplate\s*:\s*`/.test(own) && !/\btemplateUrl\s*:/.test(own)) return { file: tsFile, text: own, inline: true };
   const htmlFile = tsFile.replace(/\.ts$/, '.html');
   const html = await findSource(htmlFile, scripts);
   if (html != null) return { file: htmlFile, text: html };
@@ -184,5 +187,7 @@ export async function templateLocation(ownerFile: string, scripts: string[], des
   const tpl = await templateFor(ownerFile, scripts);
   if (!tpl) return null;
   const hit = findTemplateLine(tpl.text, desc);
-  return hit ? { file: tpl.file, line: hit.line, exact: hit.exact } : null;
+  // With two inline templates in a file, the match may be in the wrong component.
+  const several = tpl.inline && (tpl.text.match(/\btemplate\s*:\s*`/g)?.length ?? 0) > 1;
+  return hit ? { file: tpl.file, line: hit.line, exact: hit.exact && !several } : null;
 }

@@ -6,9 +6,10 @@ import {
   type BadgeMsg, type DomNode, type ErrPayload, type ErrorEntry, type EvalResult, type FrameworkInfo, type InspectResult,
   type HoverInfo, type LogMsg, type NetEntry, type PanelEvent, type PanelRequest, type ResponseOf,
   type RuntimeEvent, type Selection, type Snapshot, type PageRequest,
-  type ElementDesc, type OpenInIdeRequest, type OpenInIdeResult,
+  type ClickEntry, type NavEntry, type ElementDesc, type OpenInIdeRequest, type OpenInIdeResult,
 } from '../shared/messages';
 import { templateLocation } from '../shared/template';
+import { watchClicks } from './activity';
 import { analyze } from './css-inspect';
 import * as picker from './picker';
 
@@ -21,6 +22,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
   const MAX_NET = 600;
   const MAX_ERR = 200;
   const MAX_LOG = 500;
+  const MAX_ACTIVITY = 100;
 
   const state = {
     framework: null as FrameworkInfo | null,
@@ -28,6 +30,8 @@ declare global { interface Window { __feLensBridge?: boolean } }
     errors: new Map<string, ErrorEntry>(), // fingerprint → grouped error
     logs: [] as LogMsg[], // oldest first
     selection: null as Selection | null,
+    clicks: [] as ClickEntry[],
+    navs: [] as NavEntry[],
   };
   const pendingEval = new Map<number, (r: EvalResult) => void>();
   let evalSeq = 0;
@@ -86,9 +90,10 @@ declare global { interface Window { __feLensBridge?: boolean } }
     if (prev) {
       prev.count++;
       prev.last = e.time;
+      prev.times = [...(prev.times ?? [prev.first]), e.time].slice(-20);
       toPanel({ evt: 'err:update', payload: { key, count: prev.count, last: prev.last } });
     } else {
-      const entry: ErrorEntry = { ...e, key, count: 1, first: e.time, last: e.time };
+      const entry: ErrorEntry = { ...e, key, count: 1, first: e.time, last: e.time, times: [e.time] };
       state.errors.set(key, entry);
       dropOldest(state.errors, MAX_ERR);
       toPanel({ evt: 'err:add', payload: entry });
@@ -120,7 +125,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
         toPanel({ evt: 'net:end', payload: p });
         if (p.status === 0 || p.status >= 400) {
           const what = p.status ? `${p.status} ${p.statusText}`.trim() : p.statusText || 'failed';
-          addError({ kind: 'http', message: `${entry.method} ${entry.url} → ${what}`, stack: entry.initiator, code: null, time: Date.now(), netId: entry.id });
+          addError({ kind: 'http', message: `${entry.method} ${entry.url} → ${what}`, stack: entry.initiator, code: null, time: performance.timeOrigin + performance.now(), netId: entry.id });
         }
         break;
       }
@@ -131,6 +136,11 @@ declare global { interface Window { __feLensBridge?: boolean } }
         state.logs.push(msg.payload);
         if (state.logs.length > MAX_LOG) state.logs.shift();
         toPanel({ evt: 'log', payload: msg.payload });
+        break;
+      case 'nav':
+        state.navs.push(msg.payload);
+        if (state.navs.length > MAX_ACTIVITY) state.navs.shift();
+        toPanel({ evt: 'nav', payload: msg.payload });
         break;
       case 'eval:done': {
         const { id, ...result } = msg.payload;
@@ -304,6 +314,8 @@ declare global { interface Window { __feLensBridge?: boolean } }
           net: [...state.net.values()],
           errors: [...state.errors.values()],
           logs: state.logs,
+          clicks: state.clicks,
+          navs: state.navs,
           selection: state.selection,
           picking: picker.isPicking(),
         };
@@ -338,6 +350,11 @@ declare global { interface Window { __feLensBridge?: boolean } }
         rpc('eval', sel?.isConnected ? sel : null, { id, code: msg.code });
         return true;
       }
+      case 'clear:activity':
+        state.clicks = [];
+        state.navs = [];
+        reply(true);
+        return false;
       case 'clear:logs':
         state.logs = [];
         reply(true);
@@ -365,6 +382,21 @@ declare global { interface Window { __feLensBridge?: boolean } }
       }
     }
   }
+
+  watchClicks({
+    ownerFile: (el) => {
+      const file = rpc('owner', el);
+      return typeof file === 'string' ? file : null;
+    },
+    describe: elementDesc,
+    scripts: pageScriptUrls,
+    ignore: () => picker.isPicking(),
+  }, (click) => {
+    state.clicks.push(click);
+    state.clicks.sort((a, b) => a.time - b.time);
+    if (state.clicks.length > MAX_ACTIVITY) state.clicks.shift();
+    toPanel({ evt: 'click', payload: click });
+  });
 
   // Alt+click jumps to the element's source line in the IDE. It works with the
   // side panel closed; an open panel also shows the element.

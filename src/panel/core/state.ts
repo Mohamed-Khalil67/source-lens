@@ -1,5 +1,5 @@
 // Shared state of the side panel.
-import type { ErrorEntry, FrameworkInfo, NetEntry, Selection } from '../../shared/messages';
+import type { ClickEntry, LogMsg, NavEntry, ErrorEntry, FrameworkInfo, NetEntry, Selection } from '../../shared/messages';
 import type { MappedFrame } from '../../shared/sourcemap';
 
 export type Editor = 'vscode' | 'cursor' | 'webstorm';
@@ -20,6 +20,9 @@ export const S = {
   framework: null as FrameworkInfo | null,
   net: new Map<string, NetEntry>(),
   errors: new Map<string, PanelError>(),
+  clicks: [] as ClickEntry[],
+  navs: [] as NavEntry[],
+  logs: [] as LogMsg[], // for the Clicks tab; the Console keeps its own view
   selection: null as Selection | null,
   settings: { root: '', roots: {}, editor: 'vscode', idePort: 63342, apiBase: '' } as Settings,
   picking: false,

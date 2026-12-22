@@ -59,3 +59,10 @@ test('a reload that starts just before the change is recorded as finished is sti
   const unrelated = { id: '3', method: 'GET', start: 20, end: 90 };
   assert.deepEqual(nearbyCalls(post, [post, reload, unrelated]).after, [reload]);
 });
+
+test('concatenated URLs are read, and another host does not match', () => {
+  const urls = findHttpCalls("this.http.get('/api/users/' + id); this.http.get(this.api + '/products')").map((c) => c.url);
+  assert.deepEqual(urls, ['/api/users/${}', '/products']);
+  assert.equal(matchScore('/api/users/${}', 'http://h/api/users'), 0);
+  assert.equal(matchScore('https://other.com/users', 'http://h/users'), 0);
+});

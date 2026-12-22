@@ -237,6 +237,10 @@ var S = {
   framework: null,
   net: /* @__PURE__ */ new Map(),
   errors: /* @__PURE__ */ new Map(),
+  clicks: [],
+  navs: [],
+  logs: [],
+  // for the Clicks tab; the Console keeps its own view
   selection: null,
   settings: { root: "", roots: {}, editor: "vscode", idePort: 63342, apiBase: "" },
   picking: false,
@@ -266,7 +270,7 @@ async function openInEditor(file, line, col) {
   const req2 = { type: "open-in-ide", file, line, col, tabId: S.tabId };
   const res2 = await chrome.runtime.sendMessage(req2).catch(() => null);
   if (res2?.ok) return;
-  if (res2 && /project folder/.test(res2.reason)) {
+  if (res2 && /^Set the project folder/.test(res2.reason)) {
     needsRoot();
     return;
   }
@@ -290,9 +294,84 @@ async function send(msg) {
     return void 0;
   }
 }
-async function pageScripts(refresh2 = false) {
-  if (refresh2 || !S.scripts.length) S.scripts = await send({ type: "scripts" }) ?? [];
+async function pageScripts(refresh3 = false) {
+  if (refresh3 || !S.scripts.length) S.scripts = await send({ type: "scripts" }) ?? [];
   return S.scripts;
+}
+
+// src/shared/timeline.ts
+var WINDOW_MS = 5e3;
+var SKEW_MS = 5;
+var hideValues = (text) => text.replace(/([?&;][\w.[\]-]+=)[^&;#\s"')]+/g, "$1\u2026");
+function safeUrl(url) {
+  const at = url.indexOf("#");
+  const head = at < 0 ? url : url.slice(0, at);
+  const route = at >= 0 && url[at + 1] === "/" ? `#${safeUrl(url.slice(at + 1))}` : "";
+  const [path = "", ...rest] = head.split("?");
+  const query2 = rest.join("?");
+  const hidden = query2 ? `?${query2.split("&").map((p) => p.includes("=") ? `${p.split("=")[0] ?? ""}=\u2026` : "\u2026").join("&")}` : "";
+  return hideValues(path.replace(/\/\/[^/@]*@/, "//")) + hidden + route;
+}
+var scrub = (text) => hideValues(text.replace(/\bhttps?:\/\/[^\s"')]+/g, (u) => safeUrl(u))).replace(/\bBearer\s+[\w.~+/=-]+/gi, "Bearer \u2026").replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "\u2026token\u2026");
+var valText = (v) => {
+  switch (v?.t) {
+    case "str":
+    case "num":
+    case "bool":
+    case "fn":
+    case "node":
+    case "other":
+      return v.v;
+    case "null":
+      return "null";
+    case "undef":
+      return "undefined";
+    case "signal":
+      return valText(v.v);
+    case "obs":
+      return v.v;
+    case "arr":
+      return `Array(${v.len})`;
+    case "obj":
+      return v.ctor ?? "Object";
+    default:
+      return "";
+  }
+};
+var clip = (s, n = 160) => s.length > n ? `${s.slice(0, n)}\u2026` : s;
+function stepsFor(click, next, seen) {
+  const from = click.time - SKEW_MS;
+  const to = Math.min(next ?? Infinity, click.time + WINDOW_MS);
+  const within = (t) => t >= from && t < to;
+  const steps = [];
+  for (const n of seen.navs) if (within(n.time)) steps.push({ kind: "nav", at: n.time, text: safeUrl(n.url) });
+  for (const n of seen.net) {
+    if (n.kind === "transfer" || !within(n.start)) continue;
+    const status = n.status == null ? "waiting" : n.status || n.statusText || "failed";
+    steps.push({ kind: "net", at: n.start, id: n.id, bad: n.status != null && (n.status === 0 || n.status >= 400), text: `${n.method} ${safeUrl(n.url)} \u2192 ${status}` });
+  }
+  for (const e of seen.errors) {
+    const at = (e.times ?? [e.first, e.last]).find(within);
+    if (at != null && e.kind !== "http") steps.push({ kind: e.kind === "warn" ? "warn" : "error", at, key: e.key, text: clip(scrub(e.message)) });
+  }
+  for (const m of seen.logs) {
+    if (within(m.time) && m.level !== "error") steps.push({ kind: "log", at: m.time, text: clip(scrub(m.args.map(valText).join(" "))) });
+  }
+  return steps.sort((a, b) => a.at - b.at);
+}
+var NOTHING = "No request, page change or message was recorded after this click.";
+function report(click, steps) {
+  const where = click.file ? `${click.file}${click.line ? `:${click.line}` : ""}${click.line && !click.exact ? " (approximate)" : ""}` : "no source found";
+  const names = { nav: "Page changed to", net: "Request", error: "Error", warn: "Warning", log: "Console" };
+  return [
+    `Clicked <${click.tag}> "${click.label}" on ${safeUrl(click.url)}`,
+    `Source: ${where}`,
+    ...click.code ? [`Template: ${click.code}`] : [],
+    "",
+    ...steps.length ? steps.map((s) => `+${Math.max(0, Math.round(s.at - click.time))} ms  ${names[s.kind]}: ${s.text}`) : [NOTHING],
+    "",
+    "Steps are linked to the click by timing only."
+  ].join("\n");
 }
 
 // src/panel/core/format.ts
@@ -345,6 +424,99 @@ function jsonTree(value, key = null, depth = 0) {
   const cls = typeof value === "string" ? "v-str" : typeof value === "number" ? "v-num" : "v-bool";
   const text = typeof value === "string" ? `"${value.length > 300 ? `${value.slice(0, 300)}\u2026` : value}"` : String(value);
   return `<div class="j-row">${label}<span class="${cls}">${esc(text)}</span></div>`;
+}
+
+// src/panel/features/activity/activity.ts
+var SHOWN = 30;
+var opened = /* @__PURE__ */ new Set();
+var base = (file) => file.split("/").pop() ?? file;
+function stepsOf(i) {
+  const c = S.clicks[i];
+  if (!c) return [];
+  return stepsFor(c, S.clicks[i + 1]?.time ?? null, { navs: S.navs, net: [...S.net.values()], errors: [...S.errors.values()], logs: S.logs });
+}
+function stepHtml(s, start) {
+  const label = { nav: "Page changed to", net: "Request", error: "Error", warn: "Warning", log: "Console" }[s.kind];
+  const body = s.kind === "net" ? `<button type="button" class="link" data-req="${esc(s.id)}">${esc(s.text)}</button>` : s.kind === "error" || s.kind === "warn" ? `<button type="button" class="link" data-err-key="${esc(s.key)}">${esc(s.text)}</button>` : `<span>${esc(s.text)}</span>`;
+  return `<li class="step ${s.kind}${s.kind === "error" || s.kind === "net" && s.bad ? " bad" : ""}"><span class="when">+${fmtMs(Math.max(0, s.at - start))}</span> <b>${label}</b> ${body}</li>`;
+}
+function cardHtml(i) {
+  const c = S.clicks[i];
+  if (!c) return "";
+  const steps = stepsOf(i);
+  const where = c.file ? `${fileLink(c.file, c.line, 1, `${base(c.file)}${c.line ? `:${c.line}` : ""}`)}${c.line && !c.exact ? ' <span class="dim">approximate</span>' : ""}${!c.line ? ' <span class="dim">template line not found</span>' : c.bound ? "" : ' <span class="dim">the element; no handler found on it</span>'}` : '<span class="dim">No source found for this element</span>';
+  const logs = steps.filter((s) => s.kind === "log");
+  const main = logs.length > 3 ? steps.filter((s) => s.kind !== "log") : steps;
+  const list2 = (items) => `<ol class="steps">${items.map((s) => stepHtml(s, c.time)).join("")}</ol>`;
+  const folded = main === steps ? "" : `<details data-id="${esc(c.id)}"${opened.has(c.id) ? " open" : ""}><summary>${logs.length} console messages</summary>${list2(logs)}</details>`;
+  return `<article class="click">
+    <header><h3>Clicked <code>&lt;${esc(c.tag)}&gt;</code> ${c.label ? `\u201C${esc(c.label)}\u201D` : ""}</h3>
+      <button type="button" class="btn tiny ghost" data-copy-click="${esc(c.id)}">Copy report</button><span role="status" class="saved"></span></header>
+    <div class="where">${where}</div>
+    ${c.code ? `<code class="tpl">${esc(c.code)}</code>` : ""}
+    ${steps.length ? `${main.length ? list2(main) : ""}${folded}` : `<p class="note">${c.time < clearedAt ? "Requests or messages were cleared after this click." : NOTHING}</p>`}
+  </article>`;
+}
+var timer = 0;
+var clearedAt = 0;
+function dataCleared() {
+  clearedAt = performance.timeOrigin + performance.now();
+  refresh();
+}
+function refresh() {
+  if (timer) return;
+  timer = window.setTimeout(() => {
+    timer = 0;
+    const list2 = [];
+    for (let i = S.clicks.length - 1; i >= 0 && list2.length < SHOWN; i--) list2.push(cardHtml(i));
+    $("#act-list").innerHTML = list2.join("");
+    $("#act-empty").hidden = !!list2.length;
+    $("#act-note").hidden = !list2.length;
+    $("#act-count").textContent = String(S.clicks.length || "");
+  }, 150);
+}
+function clear() {
+  S.clicks = [];
+  S.navs = [];
+  S.logs = [];
+  clearedAt = 0;
+  refresh();
+}
+function init(open) {
+  $("#act-list").addEventListener("click", (e) => {
+    const req2 = closest(e, "[data-req]")?.dataset.req;
+    if (req2) {
+      emit("goto-tab", "network");
+      open.request(req2);
+      return;
+    }
+    const err = closest(e, "[data-err-key]")?.dataset.errKey;
+    if (err) {
+      open.error(err);
+      return;
+    }
+    const copy = closest(e, "[data-copy-click]");
+    const i = S.clicks.findIndex((c2) => c2.id === copy?.dataset.copyClick);
+    const c = S.clicks[i];
+    if (copy && c) void copyText(copy, report(c, stepsOf(i)));
+  });
+  $("#act-list").addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement) || !d.dataset.id) return;
+    if (d.open) opened.add(d.dataset.id);
+    else opened.delete(d.dataset.id);
+  }, true);
+  for (const id of ["#net-clear", "#con-clear"]) $(id).addEventListener("click", () => {
+    if (id === "#con-clear") S.logs = [];
+    dataCleared();
+  });
+  $("#act-clear").addEventListener("click", () => {
+    void send({ type: "clear:activity" });
+    S.clicks = [];
+    S.navs = [];
+    refresh();
+  });
+  refresh();
 }
 
 // src/shared/template.ts
@@ -508,6 +680,8 @@ function findTemplateLine(text, desc) {
   return { line: best.line, score: best.score, exact: best.missing === 0 && best.score - rival >= 1 };
 }
 async function templateFor(tsFile, scripts) {
+  const own = await findSource(tsFile, scripts);
+  if (own != null && /\btemplate\s*:\s*`/.test(own) && !/\btemplateUrl\s*:/.test(own)) return { file: tsFile, text: own, inline: true };
   const htmlFile = tsFile.replace(/\.ts$/, ".html");
   const html = await findSource(htmlFile, scripts);
   if (html != null) return { file: htmlFile, text: html };
@@ -615,9 +789,10 @@ function update(p) {
   if (!e) return;
   e.count = p.count;
   e.last = p.last;
+  e.times = [...e.times ?? [e.first], p.last].slice(-20);
   emit("error", e);
 }
-function clear() {
+function clear2() {
   S.errors.clear();
   emit("errors-cleared");
 }
@@ -807,7 +982,7 @@ function showErrors() {
   $("#con-q").value = "";
   refilter();
 }
-function clear2() {
+function clear3() {
   list().replaceChildren();
   errRows.clear();
   last = null;
@@ -840,15 +1015,15 @@ async function run(code) {
 function grow(t) {
   t.rows = Math.min(8, Math.max(1, t.value.split("\n").length));
 }
-function init() {
+function init2() {
   getLevel = chipGroup($("#con-levels"), refilter);
   input("#con-q").addEventListener("input", refilter);
   $("#con-clear").addEventListener("click", () => {
     void (async () => {
       await send({ type: "clear:logs" });
       await send({ type: "clear:errors" });
+      clear3();
       clear2();
-      clear();
     })();
   });
   list().addEventListener("toggle", (e) => {
@@ -1128,7 +1303,7 @@ var setSelection = (sel) => {
     render();
   }
 };
-function init2(startPick2) {
+function init3(startPick2) {
   const root = $("#inspect");
   root.addEventListener("click", (e) => {
     const sub = closest(e, "[data-sub]")?.dataset.sub;
@@ -1226,9 +1401,11 @@ function findHttpCalls(source) {
     if (i < 0 || text[i] !== "(") continue;
     let rest = text.slice(i + 1, i + 600);
     if (m[3] === "httpResource") rest = rest.replace(/^\s*\(\s*\)\s*=>\s*\(?\s*(?:\{\s*url\s*:)?/, "");
+    rest = rest.replace(/^\s*[\w$.]+(?:\(\s*\))?\s*\+\s*(?=['"`])/, "");
     const s = STRING.exec(rest);
-    const url = s?.[1] ?? s?.[2] ?? s?.[3];
+    let url = s?.[1] ?? s?.[2] ?? s?.[3];
     if (url === void 0) continue;
+    if (url.endsWith("/") && /^\s*\+/.test(rest.slice(s?.[0].length ?? 0))) url += "${}";
     if (m[2] && !/http/i.test(m[1] ?? "") && !url.includes("/")) continue;
     let method = (m[2] ?? "").toUpperCase();
     if (m[3] === "httpResource") method = "GET";
@@ -1239,12 +1416,14 @@ function findHttpCalls(source) {
 }
 var segments = (path) => path.split("/").filter(Boolean);
 function matchScore(written, sent) {
-  let path;
+  let path, host;
   try {
-    path = new URL(sent).pathname;
+    ({ pathname: path, host } = new URL(sent));
   } catch {
     return 0;
   }
+  const named = /^https?:\/\/([^/${]+)(?=\/|$)/.exec(written)?.[1];
+  if (named && named !== host) return 0;
   const clean = written.replace(/\$\{[^}]*\}/g, "*").split(/[?#]/)[0] ?? "";
   const want = segments(clean.replace(/^https?:\/\/[^/]+/, "").replace(/^\*(?=\/)/, ""));
   const have = segments(path);
@@ -1458,7 +1637,7 @@ function callSite(n) {
   siteCache.set(n.initiator, p);
   return p;
 }
-var base = (file) => file.split("/").pop() ?? file;
+var base2 = (file) => file.split("/").pop() ?? file;
 var defCache = /* @__PURE__ */ new Map();
 function definitionsOf(n) {
   const key = `${n.method} ${n.url}`;
@@ -1474,7 +1653,7 @@ function definitionsOf(n) {
 function siteHtml(site) {
   if (!site.at) return '<span class="site none">Started by Angular (no line of your code on the stack)</span>';
   const { at, from } = site;
-  return `<span class="site">${fileLink(at.orig.file, at.orig.line, at.orig.col, `${base(at.orig.file)}:${at.orig.line}`)}${from ? ` <span class="dim">from</span> ${fileLink(from.orig.file, from.orig.line, from.orig.col, `${base(from.orig.file)}:${from.orig.line}`)}` : ""}</span>`;
+  return `<span class="site">${fileLink(at.orig.file, at.orig.line, at.orig.col, `${base2(at.orig.file)}:${at.orig.line}`)}${from ? ` <span class="dim">from</span> ${fileLink(from.orig.file, from.orig.line, from.orig.col, `${base2(from.orig.file)}:${from.orig.line}`)}` : ""}</span>`;
 }
 var rows = /* @__PURE__ */ new Map();
 var selectedId = null;
@@ -1521,10 +1700,11 @@ function ensureRow(n) {
   const row = tr;
   if (isTransfer(n)) return;
   void callSite(n).then(async (site) => {
-    const written = site.at ? void 0 : (await definitionsOf(n))[0];
+    const all = site.at ? [] : await definitionsOf(n);
+    const written = all[0];
     const line = row.querySelector(".site-line");
     if (line && row.dataset.id === n.id) {
-      line.innerHTML = written ? `<span class="site">${fileLink(written.file, written.line, 1, `${base(written.file)}:${written.line}`)} <span class="dim">matched by URL</span></span>` : siteHtml(site);
+      line.innerHTML = written ? `<span class="site">${fileLink(written.file, written.line, 1, `${base2(written.file)}:${written.line}`)} <span class="dim">${all.length > 1 ? `1 of ${all.length} matches by URL` : "matched by URL"}</span></span>` : siteHtml(site);
     }
   });
 }
@@ -1549,8 +1729,10 @@ function syncRows() {
     }
   }
 }
-function clear3() {
+function clear4() {
   S.net.clear();
+  defCache.clear();
+  siteCache.clear();
   dupCounts.clear();
   for (const tr of rows.values()) tr.remove();
   rows.clear();
@@ -1596,9 +1778,9 @@ function matches(n) {
 var raf = 0;
 function scheduleRefresh() {
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(refresh);
+  raf = requestAnimationFrame(refresh2);
 }
-function refresh() {
+function refresh2() {
   syncRows();
   computeDups();
   const all = apiCalls();
@@ -1702,7 +1884,7 @@ async function meaningHtml(n) {
   const frontBox = front.length || !isOk && m.front ? `<div class="box"><h3>Check in the front end</h3>${front.map((p) => `<p><strong>${esc(p.label)}.</strong> ${esc(p.hint)}</p>`).join("")}${!isOk && m.front && !(specific && fromStatus) ? `<p>${esc(m.front)}</p>` : ""}</div>` : "";
   return `
     <ol class="facts-strip" aria-label="What happened">
-      <li>${isTransfer(n) ? "Server render" : site.at ? esc(`${base(site.at.orig.file)}:${site.at.orig.line}`) : "Started by Angular"}</li>
+      <li>${isTransfer(n) ? "Server render" : site.at ? esc(`${base2(site.at.orig.file)}:${site.at.orig.line}`) : "Started by Angular"}</li>
       <li class="${!ah && !isTransfer(n) && n.status === 401 ? "f-warn" : ""}">${esc(sent)}</li>
       <li class="f-${tone}">${esc(resp)}</li>
     </ol>
@@ -1830,20 +2012,20 @@ function step(dir) {
 var shellQuote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 function asCurl(n) {
   const parts = [`curl ${shellQuote(n.url)}`];
-  if (n.method !== "GET") parts.push(`-X ${n.method}`);
+  if (n.method !== "GET") parts.push(`-X ${shellQuote(n.method)}`);
   for (const [k, v] of n.reqHeaders) parts.push(`-H ${shellQuote(`${k}: ${v}`)}`);
   if (n.reqBody?.text) parts.push(`--data-raw ${shellQuote(n.reqBody.text)}`);
   return parts.join(" \\\n  ");
 }
 function asFetch(n) {
-  const init5 = { method: n.method, headers: Object.fromEntries(n.reqHeaders) };
-  if (n.reqBody?.text) init5.body = n.reqBody.text;
-  return `await fetch(${JSON.stringify(n.url)}, ${JSON.stringify(init5, null, 2)});`;
+  const init6 = { method: n.method, headers: Object.fromEntries(n.reqHeaders) };
+  if (n.reqBody?.text) init6.body = n.reqBody.text;
+  return `await fetch(${JSON.stringify(n.url)}, ${JSON.stringify(init6, null, 2)});`;
 }
-function init3() {
+function init4() {
   input("#net-q").addEventListener("input", scheduleRefresh);
   $("#net-clear").addEventListener("click", () => {
-    void send({ type: "clear:net" }).then(clear3);
+    void send({ type: "clear:net" }).then(clear4);
   });
   const filterOf = chipGroup($("#net-filter"), () => {
     const v = filterOf()[0];
@@ -1890,7 +2072,7 @@ function init3() {
       detailTab = t;
       for (const x of $$("[data-tab]", detail)) x.setAttribute("aria-selected", String(x === tab));
       void tabBody(n, t).then((html) => {
-        $(".tab-body", detail).innerHTML = html;
+        if (detailTab === t && selectedId === n.id) $(".tab-body", detail).innerHTML = html;
       });
       return;
     }
@@ -2048,11 +2230,11 @@ function angularService({ method, url, hasBody, rootName: rootName2, isArrayRoot
   const m = method.toLowerCase();
   const name = pascal(rootName2);
   let path = url;
-  let base2 = "";
+  let base3 = "";
   try {
     const u = new URL(url);
     path = u.pathname + u.search;
-    base2 = u.origin;
+    base3 = u.origin;
   } catch {
   }
   const type = isArrayRoot ? `${name}[]` : name;
@@ -2063,7 +2245,7 @@ import { HttpClient } from '@angular/common/http';
 @Injectable({ providedIn: 'root' })
 export class ${name}Api {
   private readonly http = inject(HttpClient);
-  private readonly base = '${base2}';
+  private readonly base = '${base3}';
 
   ${m}${name}(${hasBody ? "body: unknown" : ""}) {
     return ${call};
@@ -2213,7 +2395,7 @@ async function sendRequest() {
   btn.disabled = true;
   btn.textContent = "Sending\u2026";
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 6e4);
+  const timer2 = setTimeout(() => ctrl.abort(), 6e4);
   const t0 = performance.now();
   try {
     const body = finalBody();
@@ -2227,7 +2409,7 @@ async function sendRequest() {
     const aborted = e instanceof DOMException && e.name === "AbortError";
     res = { error: aborted ? "Timed out after 60 s." : `${e instanceof Error ? e.message : String(e)}. The server may be down, the URL wrong, or the certificate invalid.` };
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer2);
     btn.disabled = false;
     btn.textContent = "Send";
   }
@@ -2404,7 +2586,7 @@ function loadFrom(n) {
   rootName = suggestName(url);
   reset2();
 }
-async function init4() {
+async function init5() {
   Object.assign(req, readDraft(await load("req:draft")) ?? blankDraft());
   const v = await load("req:vars");
   vars = typeof v === "string" ? v : "";
@@ -2601,7 +2783,7 @@ $("#health").addEventListener("click", (e) => {
       break;
   }
 });
-var TABS = ["console", "network", "inspect", "requests"];
+var TABS = ["console", "network", "clicks", "inspect", "requests"];
 var FIRST_TAB = "console";
 function selectTab(name) {
   for (const t of TABS) {
@@ -2771,6 +2953,7 @@ function resetView() {
   S.framework = null;
   S.scripts = [];
   reset();
+  clear4();
   clear3();
   clear2();
   clear();
@@ -2811,6 +2994,10 @@ async function connect() {
   }
   for (const e of snap.errors) void add(e);
   for (const m of snap.logs) addLog(m);
+  S.clicks = snap.clicks;
+  S.navs = snap.navs;
+  S.logs = [...snap.logs];
+  refresh();
   renderFramework();
   $("#con-empty").innerHTML = hints();
   render();
@@ -2828,23 +3015,41 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     case "net:start":
       S.net.set(ev.payload.id, ev.payload);
       upsert(ev.payload);
+      refresh();
       break;
     case "net:end": {
       const n = S.net.get(ev.payload.id);
       if (n) {
         Object.assign(n, ev.payload);
         upsert(n);
+        refresh();
       }
       break;
     }
     case "err:add":
-      void add(ev.payload);
+      void add(ev.payload).then(() => refresh());
+      refresh();
       break;
     case "err:update":
       update(ev.payload);
+      refresh();
       break;
     case "log":
       addLog(ev.payload);
+      S.logs.push(ev.payload);
+      if (S.logs.length > 500) S.logs.shift();
+      refresh();
+      break;
+    case "click":
+      S.clicks.push(ev.payload);
+      S.clicks.sort((a, b) => a.time - b.time);
+      if (S.clicks.length > 100) S.clicks.shift();
+      refresh();
+      break;
+    case "nav":
+      S.navs.push(ev.payload);
+      if (S.navs.length > 100) S.navs.shift();
+      refresh();
       break;
     case "selection":
       S.selection = ev.payload;
@@ -2865,20 +3070,26 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) S.tabUrl = info.url;
   if (info.status === "complete") void connect();
 });
-init3();
+init4();
+init({ request: (id) => {
+  void openDetail(id);
+}, error: (key) => {
+  selectTab("console");
+  openError(key);
+} });
 onOpenError((key) => {
   selectTab("console");
   openError(key);
 });
-init();
-init2(() => {
+init2();
+init3(() => {
   void startPick();
 });
 void (async () => {
   const win = await chrome.windows.getCurrent();
   S.windowId = win.id ?? null;
   await loadSettings();
-  await init4();
+  await init5();
   await connect();
 })();
 //# sourceMappingURL=main.js.map

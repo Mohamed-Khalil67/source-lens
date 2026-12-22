@@ -8,6 +8,7 @@ import { $, closest, esc, input } from './core/dom';
 import { DEFAULT_IDE_PORT, openViaIde } from './core/editor';
 import { send } from './core/rpc';
 import { S, type Editor } from './core/state';
+import * as activity from './features/activity/activity';
 import * as con from './features/console/console';
 import * as errors from './features/console/errors';
 import * as inspect from './features/inspect/inspect';
@@ -69,7 +70,7 @@ $('#health').addEventListener('click', (e) => {
 });
 
 // ───────────── tabs (left to right, as shown) ─────────────
-const TABS: TabName[] = ['console', 'network', 'inspect', 'requests'];
+const TABS: TabName[] = ['console', 'network', 'clicks', 'inspect', 'requests'];
 const FIRST_TAB: TabName = 'console';
 function selectTab(name: TabName): void {
   for (const t of TABS) {
@@ -233,6 +234,7 @@ function resetView(): void {
   network.clear();
   con.clear();
   errors.clear();
+  activity.clear();
   setPicking(false);
   clearSourceCache();
 }
@@ -267,6 +269,8 @@ async function connect(): Promise<void> {
   for (const n of snap.net) { S.net.set(n.id, n); network.upsert(n); }
   for (const e of snap.errors) void errors.add(e);
   for (const m of snap.logs) con.addLog(m);
+  S.clicks = snap.clicks; S.navs = snap.navs; S.logs = [...snap.logs];
+  activity.refresh();
   renderFramework();
   $('#con-empty').innerHTML = con.hints();
   inspect.render();
@@ -279,11 +283,13 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
   const ev = msg as RuntimeEvent; // sent by our content script (see content/isolated.ts)
   switch (ev.evt) {
     case 'framework': S.framework = ev.payload; renderFramework(); if (!S.selection) inspect.render(); break;
-    case 'net:start': S.net.set(ev.payload.id, ev.payload); network.upsert(ev.payload); break;
-    case 'net:end': { const n = S.net.get(ev.payload.id); if (n) { Object.assign(n, ev.payload); network.upsert(n); } break; }
-    case 'err:add': void errors.add(ev.payload); break;
-    case 'err:update': errors.update(ev.payload); break;
-    case 'log': con.addLog(ev.payload); break;
+    case 'net:start': S.net.set(ev.payload.id, ev.payload); network.upsert(ev.payload); activity.refresh(); break;
+    case 'net:end': { const n = S.net.get(ev.payload.id); if (n) { Object.assign(n, ev.payload); network.upsert(n); activity.refresh(); } break; }
+    case 'err:add': void errors.add(ev.payload).then(() => activity.refresh()); activity.refresh(); break;
+    case 'err:update': errors.update(ev.payload); activity.refresh(); break;
+    case 'log': con.addLog(ev.payload); S.logs.push(ev.payload); if (S.logs.length > 500) S.logs.shift(); activity.refresh(); break;
+    case 'click': S.clicks.push(ev.payload); S.clicks.sort((a, b) => a.time - b.time); if (S.clicks.length > 100) S.clicks.shift(); activity.refresh(); break;
+    case 'nav': S.navs.push(ev.payload); if (S.navs.length > 100) S.navs.shift(); activity.refresh(); break;
     case 'selection': S.selection = ev.payload; setPicking(false); selectTab('inspect'); inspect.render(); break;
     case 'picker': setPicking(ev.payload.active); break;
   }
@@ -300,6 +306,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 
 // ───────────── start ─────────────
 network.init();
+activity.init({ request: (id) => { void network.openDetail(id); }, error: (key) => { selectTab('console'); con.openError(key); } });
 network.onOpenError((key) => { selectTab('console'); con.openError(key); });
 con.init();
 inspect.init(() => { void startPick(); });

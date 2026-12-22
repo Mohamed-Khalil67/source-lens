@@ -3,7 +3,7 @@
   // src/shared/messages.ts
   var OUT = "__felens:out";
   var IN = "__felens:in";
-  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "eval:done"]);
+  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "nav", "eval:done"]);
   var isRecord = (v) => typeof v === "object" && v !== null;
   function parse(detail) {
     if (typeof detail !== "string") return null;
@@ -13,9 +13,31 @@
       return null;
     }
   }
+  var METHOD = /^[A-Za-z][A-Za-z-]{0,31}$/;
+  var isPairs = (v) => Array.isArray(v) && v.every((p) => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string");
+  var isVal = (v) => isRecord(v) && typeof v.t === "string";
+  function wellFormed(type, p) {
+    const str = (k) => typeof p[k] === "string";
+    const num = (k) => Number.isFinite(p[k]);
+    switch (type) {
+      case "net:start":
+        return str("id") && str("url") && str("method") && METHOD.test(String(p.method)) && num("start") && str("initiator") && isPairs(p.reqHeaders);
+      case "net:end":
+        return str("id") && num("status") && (p.end === void 0 || num("end")) && (p.resHeaders === void 0 || isPairs(p.resHeaders));
+      case "err":
+        return str("message") && str("stack") && num("time");
+      case "log":
+        return str("id") && num("time") && str("stack") && Array.isArray(p.args) && p.args.every(isVal);
+      case "nav":
+        return str("id") && num("time") && str("url");
+      default:
+        return true;
+    }
+  }
   function readPageEvent(detail) {
     const m = parse(detail);
     if (!isRecord(m) || typeof m.type !== "string" || !PAGE_EVENTS.has(m.type) || !isRecord(m.payload)) return null;
+    if (!wellFormed(m.type, m.payload)) return null;
     return m;
   }
   var PANEL_PORT = "source-lens-panel";
@@ -243,6 +265,8 @@
     return { line: best.line, score: best.score, exact: best.missing === 0 && best.score - rival >= 1 };
   }
   async function templateFor(tsFile, scripts) {
+    const own = await findSource(tsFile, scripts);
+    if (own != null && /\btemplate\s*:\s*`/.test(own) && !/\btemplateUrl\s*:/.test(own)) return { file: tsFile, text: own, inline: true };
     const htmlFile = tsFile.replace(/\.ts$/, ".html");
     const html = await findSource(htmlFile, scripts);
     if (html != null) return { file: htmlFile, text: html };
@@ -254,7 +278,90 @@
     const tpl = await templateFor(ownerFile, scripts);
     if (!tpl) return null;
     const hit = findTemplateLine(tpl.text, desc);
-    return hit ? { file: tpl.file, line: hit.line, exact: hit.exact } : null;
+    const several = tpl.inline && (tpl.text.match(/\btemplate\s*:\s*`/g)?.length ?? 0) > 1;
+    return hit ? { file: tpl.file, line: hit.line, exact: hit.exact && !several } : null;
+  }
+
+  // src/shared/timeline.ts
+  var clip = (s, n = 160) => s.length > n ? `${s.slice(0, n)}\u2026` : s;
+  var BINDINGS = {
+    click: [/\((?:click|dblclick)\)\s*=/, /\[?routerLink\]?\s*=/, /\[?href\]?\s*=/],
+    change: [/\((?:change|ngModelChange|input)\)\s*=/],
+    submit: [/\((?:ngSubmit|submit)\)\s*=/]
+  };
+  function handlerInTag(text, line, tag, events = "click") {
+    const lines = text.split("\n");
+    if (line < 1 || line > lines.length) return null;
+    const lineStart = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+    const inLine = (lines[line - 1] ?? "").indexOf(`<${tag}`);
+    const start2 = lineStart + Math.max(0, inLine);
+    let quote = "", end = start2;
+    for (; end < text.length; end++) {
+      const c = text[end];
+      if (quote) {
+        if (c === quote) quote = "";
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === ">") break;
+    }
+    const inTag = text.slice(start2, end);
+    const hit = BINDINGS[events].map((re) => re.exec(inTag)).find((m) => m !== null);
+    const at = hit ? text.slice(0, start2 + hit.index).split("\n").length : line;
+    return { line: at, code: clip((lines[at - 1] ?? "").trim()), bound: !!hit };
+  }
+
+  // src/content/activity.ts
+  var lastLabelled = null;
+  var CONTROL = 'button,a,[role="button"],input,select,textarea,label,summary';
+  function labelOf(el) {
+    if (el instanceof HTMLElement && el.isContentEditable) return "";
+    const named = el.getAttribute("aria-label") || el.getAttribute("title");
+    if (named) return named.slice(0, 40);
+    if (el.matches("input,select,textarea")) return (el.getAttribute("placeholder") || el.getAttribute("name") || el.getAttribute("type") || "").slice(0, 40);
+    const text = el.matches('button,a,[role="button"],label,summary') ? el.textContent : [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(" ");
+    return (text ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+  async function lineOf(host2, el, file, events) {
+    const desc = host2.describe(el);
+    const loc = await templateLocation(file, host2.scripts(), desc);
+    if (!loc) return null;
+    const tpl = await templateFor(file, host2.scripts());
+    const hit = tpl ? handlerInTag(tpl.text, loc.line, desc.tag, events) : null;
+    return { file: loc.file, exact: loc.exact, line: hit?.line ?? loc.line, code: hit?.code ?? "", bound: hit?.bound ?? false };
+  }
+  var DEPTH = 5;
+  function watchClicks(host2, record) {
+    let seq = 0;
+    addEventListener("click", (e) => {
+      if (!e.isTrusted || e.altKey || host2.ignore()) return;
+      const target = e.composedPath()[0];
+      if (!(target instanceof Element)) return;
+      const el = target.closest(CONTROL) ?? target;
+      if (lastLabelled?.field === el && e.timeStamp - lastLabelled.at < 50) return;
+      lastLabelled = el instanceof HTMLLabelElement && el.control ? { field: el.control, at: e.timeStamp } : null;
+      const base = { id: `c${++seq}`, time: performance.timeOrigin + performance.now(), url: location.href, tag: el.localName, label: labelOf(el) };
+      const tries = [];
+      const add2 = (node, events) => {
+        const file = node && host2.ownerFile(node);
+        if (node && file) tries.push({ el: node, file, events });
+      };
+      add2(el, "click");
+      if (el instanceof HTMLLabelElement) add2(el.control, "change");
+      else if (el.matches("input,select,textarea")) add2(el, "change");
+      if (el.matches('button:not([type="button"]):not([type="reset"]),input[type="submit"]')) add2(el.closest("form"), "submit");
+      for (let n = el.parentElement, d = 0; n && n !== document.body && d < DEPTH; n = n.parentElement, d++) add2(n, "click");
+      const own = host2.ownerFile(el);
+      void (async () => {
+        let first = null;
+        for (const [i, t] of tries.entries()) {
+          const hit = await lineOf(host2, t.el, t.file, t.events);
+          if (i === 0) first = hit;
+          if (hit?.bound) return hit;
+        }
+        return first;
+      })().catch(() => null).then((hit) => {
+        record({ ...base, file: hit?.file ?? own, line: hit?.line ?? null, exact: hit?.exact ?? false, code: hit?.code ?? "", bound: hit?.bound ?? false });
+      });
+    }, true);
   }
 
   // src/content/css-inspect.ts
@@ -1029,6 +1136,7 @@
     const MAX_NET = 600;
     const MAX_ERR = 200;
     const MAX_LOG = 500;
+    const MAX_ACTIVITY = 100;
     const state = {
       framework: null,
       net: /* @__PURE__ */ new Map(),
@@ -1037,7 +1145,9 @@
       // fingerprint → grouped error
       logs: [],
       // oldest first
-      selection: null
+      selection: null,
+      clicks: [],
+      navs: []
     };
     const pendingEval = /* @__PURE__ */ new Map();
     let evalSeq = 0;
@@ -1089,9 +1199,10 @@
       if (prev) {
         prev.count++;
         prev.last = e.time;
+        prev.times = [...prev.times ?? [prev.first], e.time].slice(-20);
         toPanel({ evt: "err:update", payload: { key, count: prev.count, last: prev.last } });
       } else {
-        const entry = { ...e, key, count: 1, first: e.time, last: e.time };
+        const entry = { ...e, key, count: 1, first: e.time, last: e.time, times: [e.time] };
         state.errors.set(key, entry);
         dropOldest(state.errors, MAX_ERR);
         toPanel({ evt: "err:add", payload: entry });
@@ -1122,7 +1233,7 @@
           toPanel({ evt: "net:end", payload: p });
           if (p.status === 0 || p.status >= 400) {
             const what = p.status ? `${p.status} ${p.statusText}`.trim() : p.statusText || "failed";
-            addError({ kind: "http", message: `${entry.method} ${entry.url} \u2192 ${what}`, stack: entry.initiator, code: null, time: Date.now(), netId: entry.id });
+            addError({ kind: "http", message: `${entry.method} ${entry.url} \u2192 ${what}`, stack: entry.initiator, code: null, time: performance.timeOrigin + performance.now(), netId: entry.id });
           }
           break;
         }
@@ -1133,6 +1244,11 @@
           state.logs.push(msg.payload);
           if (state.logs.length > MAX_LOG) state.logs.shift();
           toPanel({ evt: "log", payload: msg.payload });
+          break;
+        case "nav":
+          state.navs.push(msg.payload);
+          if (state.navs.length > MAX_ACTIVITY) state.navs.shift();
+          toPanel({ evt: "nav", payload: msg.payload });
           break;
         case "eval:done": {
           const { id, ...result } = msg.payload;
@@ -1289,6 +1405,8 @@
             net: [...state.net.values()],
             errors: [...state.errors.values()],
             logs: state.logs,
+            clicks: state.clicks,
+            navs: state.navs,
             selection: state.selection,
             picking: isPicking()
           };
@@ -1324,6 +1442,11 @@
           rpc("eval", sel?.isConnected ? sel : null, { id, code: msg.code });
           return true;
         }
+        case "clear:activity":
+          state.clicks = [];
+          state.navs = [];
+          reply(true);
+          return false;
         case "clear:logs":
           state.logs = [];
           reply(true);
@@ -1356,6 +1479,20 @@
         }
       }
     }
+    watchClicks({
+      ownerFile: (el) => {
+        const file = rpc("owner", el);
+        return typeof file === "string" ? file : null;
+      },
+      describe: elementDesc,
+      scripts: pageScriptUrls,
+      ignore: () => isPicking()
+    }, (click) => {
+      state.clicks.push(click);
+      state.clicks.sort((a, b) => a.time - b.time);
+      if (state.clicks.length > MAX_ACTIVITY) state.clicks.shift();
+      toPanel({ evt: "click", payload: click });
+    });
     let panels = 0;
     setAltPick((el) => {
       void jumpTo(el);
