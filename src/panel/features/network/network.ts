@@ -2,10 +2,11 @@
 // each with the line of your code that made it. A breakdown by status code
 // explains what each code means from the backend's side, and works as a filter.
 import type { Body, Header, NetEntry } from '../../../shared/messages';
+import { findDefinitions, nearbyCalls, type Definition } from '../../../shared/callsites';
 import { isAppFrame, mapStack, type AppFrame } from '../../../shared/sourcemap';
 import { SHORT, meaning } from '../../../shared/status-codes';
 import { emit, on } from '../../core/bus';
-import { codeBlock } from '../../core/code';
+import { codeBlock, projectSources } from '../../core/code';
 import { $, $$, $maybe, chipGroup, closest, copyText, esc, input, setChip } from '../../core/dom';
 import { fileLink } from '../../core/editor';
 import { fmtMs, fmtSize, jsonTree } from '../../core/format';
@@ -140,6 +141,19 @@ function callSite(n: NetEntry): Promise<CallSite> {
 }
 const base = (file: string): string => file.split('/').pop() ?? file;
 
+// Where the request is written, by method and URL. An empty answer is not kept:
+// the chunk that holds the service may not have loaded yet.
+const defCache = new Map<string, Promise<Definition[]>>();
+function definitionsOf(n: NetEntry): Promise<Definition[]> {
+  const key = `${n.method} ${n.url}`;
+  const hit = defCache.get(key);
+  if (hit) return hit;
+  const p = projectSources().then((sources) => findDefinitions(sources, n.method, n.url)).catch((): Definition[] => []);
+  defCache.set(key, p);
+  void p.then((d) => { if (!d.length) defCache.delete(key); });
+  return p;
+}
+
 function siteHtml(site: CallSite): string {
   if (!site.at) return '<span class="site none">Started by Angular (no line of your code on the stack)</span>';
   const { at, from } = site;
@@ -195,9 +209,14 @@ function ensureRow(n: NetEntry): void {
   tr.innerHTML = rowHtml(n);
   const row = tr;
   if (isTransfer(n)) return; // no browser call stack: nothing to map
-  void callSite(n).then((site) => {
+  void callSite(n).then(async (site) => {
+    const written = site.at ? undefined : (await definitionsOf(n))[0];
     const line = row.querySelector('.site-line');
-    if (line && row.dataset.id === n.id) line.innerHTML = siteHtml(site);
+    if (line && row.dataset.id === n.id) {
+      line.innerHTML = written
+        ? `<span class="site">${fileLink(written.file, written.line, 1, `${base(written.file)}:${written.line}`)} <span class="dim">matched by URL</span></span>`
+        : siteHtml(site);
+    }
   });
 }
 
@@ -453,15 +472,36 @@ async function tabBody(n: NetEntry, tab: DetailTab): Promise<string> {
         ${prettyBody(n.resBody, n.resHeaders)}`}
         <h4>Response headers</h4>${headerList(n.resHeaders)}`;
     }
-    case 'initiator': {
-      const frames = (await mapStack(n.initiator, 400)).filter(isAppFrame);
-      if (!frames.length) return '<p class="note">No line in your code is on the call stack. The request was started by Angular itself, for example an <code>httpResource</code>, <code>resource</code> or <code>effect</code> reacting to a signal. Look for the signal or input that feeds it.</p>';
-      const seen = new Set<string>();
-      const picks = frames.filter((f) => !seen.has(f.orig.file) && !!seen.add(f.orig.file)).slice(0, 3);
-      const blocks = await Promise.all(picks.map((f, i) => codeBlock(f.orig.file, f.orig.line, { tone: 'focus', label: `${i === 0 ? 'Called in' : 'Triggered by'} ${f.orig.file}:${f.orig.line}` })));
-      return blocks.join('');
-    }
+    case 'initiator':
+      return codeTab(n);
   }
+}
+
+// The stack first (what ran), then the call that matches the URL (where it is
+// written), then the requests around it (timing only).
+const MAX_FILES = 8;
+async function codeTab(n: NetEntry): Promise<string> {
+  const frames = (await mapStack(n.initiator, 400)).filter(isAppFrame);
+  const seen = new Set<string>();
+  const picks = frames.filter((f) => !seen.has(f.orig.file) && !!seen.add(f.orig.file)).slice(0, MAX_FILES);
+  const blocks = await Promise.all(picks.map((f, i) => codeBlock(f.orig.file, f.orig.line, { tone: 'focus', label: `${i === 0 ? 'Called in' : 'Triggered by'} ${f.orig.file}:${f.orig.line}` })));
+
+  const written = (await definitionsOf(n)).filter((d) => !frames.some((f) => f.orig.file === d.file && f.orig.line === d.line));
+  const label = written.length > 1 ? 'Possibly written in' : 'Written in';
+  const defs = await Promise.all(written.map((d) => codeBlock(d.file, d.line, { after: 6, label: `${label} ${d.file}:${d.line}` })));
+  const why = defs.length ? '<p class="note">Found by matching the method and URL in your sources, not by tracing the call.</p>' : '';
+
+  const none = frames.length ? '' : '<p class="note">No line in your code is on the call stack. The request was started by Angular itself, for example an <code>httpResource</code>, <code>resource</code> or <code>effect</code> reacting to a signal. Look for the signal or input that feeds it.</p>';
+  return `${none}${blocks.join('')}${why}${defs.join('')}${nearbyHtml(n)}`;
+}
+
+function nearbyHtml(n: NetEntry): string {
+  const { after, before } = nearbyCalls(n, apiCalls().filter((x) => !isTransfer(x)));
+  const list = (title: string, calls: NetEntry[], gap: (x: NetEntry) => number): string => (calls.length
+    ? `<div class="box related"><h3>${title}</h3>${calls.map((x) => `<p><button type="button" class="link" data-req="${esc(x.id)}">${esc(x.method)} ${esc(nameOf(x.url))}</button> <span class="note">${fmtMs(Math.max(0, gap(x)))} later</span></p>`).join('')}<p class="note">Linked by timing only.</p></div>`
+    : '');
+  return list('Requests that followed', after, (x) => x.start - (n.end ?? n.start))
+    + list('Started right after', before, (x) => n.start - (x.end ?? x.start));
 }
 
 const backBtn = `<button type="button" class="btn icon" data-act="back" aria-label="Back to the list">
@@ -575,6 +615,8 @@ export function init(): void {
     const n = selectedId ? S.net.get(selectedId) : undefined;
     if (!n) return;
     if (closest(e, '[data-act="to-requests"]')) { emit('to-requests', n); emit('goto-tab', 'requests'); return; }
+    const req = closest(e, '[data-req]')?.dataset.req;
+    if (req) { void openDetail(req); return; }
     const errKey = closest(e, '[data-err-key]')?.dataset.errKey;
     if (errKey) { openConsoleError(errKey); return; }
     const tab = closest(e, '[data-tab]');

@@ -118,6 +118,19 @@ async function findSource(file, scriptUrls) {
   for (const [k, v] of sourceIndex) if (k.endsWith(want) || want.endsWith(k)) return v;
   return null;
 }
+async function allSources(scriptUrls) {
+  for (const url of scriptUrls) {
+    if (isLibrary(url)) continue;
+    const raw = (await loadMap(url))?.raw;
+    raw?.sources.forEach((s, i) => {
+      const text = raw.sourcesContent?.[i];
+      if (s == null || text == null) return;
+      const clean = cleanSource(s, raw.sourceRoot);
+      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text);
+    });
+  }
+  return [...sourceIndex].filter(([file]) => !isLibrary(file));
+}
 function clearSourceCache() {
   cache.clear();
   sourceIndex.clear();
@@ -550,6 +563,9 @@ function snippetHtml(file, text, line, { before = 3, after = 3, tone = "focus", 
       <figcaption>${fileLink(file, line, null, label)}<button type="button" class="btn tiny primary" data-open-file="${esc(file)}" data-line="${line}" data-col="1" title="Open ${esc(file)}:${line} in your editor">Open in editor</button>${canGrow ? `<button type="button" class="btn tiny ghost" data-grow>${before >= 20 ? "Show less" : "Show more"}</button>` : ""}</figcaption>
       <div class="lines" role="region" aria-label="Source of ${esc(file)} around line ${line}" tabindex="0">${rows2.join("")}</div>
     </figure>`;
+}
+async function projectSources() {
+  return allSources(await pageScripts(true));
 }
 async function codeBlock(file, line, opts = {}) {
   if (!file || !line) return "";
@@ -1183,6 +1199,89 @@ function init2(startPick2) {
   });
 }
 
+// src/shared/callsites.ts
+function stripComments(text) {
+  return text.replace(
+    /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g,
+    (m) => m.startsWith("/") ? m.replace(/[^\n]/g, " ") : m
+  );
+}
+function skipGeneric(text, i) {
+  let depth = 0;
+  for (let j = i; j < text.length && j < i + 400; j++) {
+    if (text[j] === "<") depth++;
+    else if (text[j] === ">" && text[j - 1] !== "=" && --depth === 0) return j + 1;
+  }
+  return -1;
+}
+var STRING = /^\s*(?:'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`)/;
+function findHttpCalls(source) {
+  const text = stripComments(source);
+  const calls = [];
+  const re = /(?:([\w$]+)(?:\(\s*\))?\s*\.\s*(get|post|put|patch|delete|head)|\b(fetch|httpResource))\b/g;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    let i = re.lastIndex;
+    while (/\s/.test(text[i] ?? "")) i++;
+    if (text[i] === "<") i = skipGeneric(text, i);
+    if (i < 0 || text[i] !== "(") continue;
+    let rest = text.slice(i + 1, i + 600);
+    if (m[3] === "httpResource") rest = rest.replace(/^\s*\(\s*\)\s*=>\s*\(?\s*(?:\{\s*url\s*:)?/, "");
+    const s = STRING.exec(rest);
+    const url = s?.[1] ?? s?.[2] ?? s?.[3];
+    if (url === void 0) continue;
+    if (m[2] && !/http/i.test(m[1] ?? "") && !url.includes("/")) continue;
+    let method = (m[2] ?? "").toUpperCase();
+    if (m[3] === "httpResource") method = "GET";
+    if (m[3] === "fetch") method = /^[^)]*?\bmethod\s*:\s*['"`](\w+)/.exec(rest.slice(s?.[0].length ?? 0))?.[1]?.toUpperCase() ?? "GET";
+    calls.push({ method, url, line: text.slice(0, m.index).split("\n").length });
+  }
+  return calls;
+}
+var segments = (path) => path.split("/").filter(Boolean);
+function matchScore(written, sent) {
+  let path;
+  try {
+    path = new URL(sent).pathname;
+  } catch {
+    return 0;
+  }
+  const clean = written.replace(/\$\{[^}]*\}/g, "*").split(/[?#]/)[0] ?? "";
+  const want = segments(clean.replace(/^https?:\/\/[^/]+/, "").replace(/^\*(?=\/)/, ""));
+  const have = segments(path);
+  if (!want.length || want.length > have.length) return 0;
+  let fixed = 0;
+  for (let k = 1; k <= want.length; k++) {
+    const w = want[want.length - k] ?? "";
+    const h = have[have.length - k] ?? "";
+    if (w === "*") continue;
+    if (w !== h) return 0;
+    fixed++;
+  }
+  return fixed;
+}
+function findDefinitions(sources, method, url) {
+  const found = [];
+  for (const [file, text] of sources) {
+    if (!/\.ts$/.test(file) || /\.(spec|test|d)\.ts$/.test(file)) continue;
+    for (const c of findHttpCalls(text)) {
+      const score = c.method === method.toUpperCase() ? matchScore(c.url, url) : 0;
+      if (score) found.push({ file, line: c.line, score });
+    }
+  }
+  const best = Math.max(0, ...found.map((d) => d.score));
+  return found.filter((d) => d.score === best).slice(0, 3);
+}
+var SOON_MS = 500;
+var EARLY_MS = 50;
+var reads = (m) => m === "GET" || m === "HEAD";
+function nearbyCalls(n, all) {
+  const soon = (change, read) => change.end != null && read.start >= change.end - EARLY_MS && read.start > change.start && read.start - change.end <= SOON_MS;
+  return {
+    after: reads(n.method) ? [] : all.filter((x) => reads(x.method) && soon(n, x)),
+    before: reads(n.method) ? all.filter((x) => !reads(x.method) && soon(x, n)) : []
+  };
+}
+
 // src/shared/status-codes.ts
 var CODES = {
   200: { title: "OK", backend: "The backend handled the request and sent the data back." },
@@ -1360,6 +1459,18 @@ function callSite(n) {
   return p;
 }
 var base = (file) => file.split("/").pop() ?? file;
+var defCache = /* @__PURE__ */ new Map();
+function definitionsOf(n) {
+  const key = `${n.method} ${n.url}`;
+  const hit = defCache.get(key);
+  if (hit) return hit;
+  const p = projectSources().then((sources) => findDefinitions(sources, n.method, n.url)).catch(() => []);
+  defCache.set(key, p);
+  void p.then((d) => {
+    if (!d.length) defCache.delete(key);
+  });
+  return p;
+}
 function siteHtml(site) {
   if (!site.at) return '<span class="site none">Started by Angular (no line of your code on the stack)</span>';
   const { at, from } = site;
@@ -1409,9 +1520,12 @@ function ensureRow(n) {
   tr.innerHTML = rowHtml(n);
   const row = tr;
   if (isTransfer(n)) return;
-  void callSite(n).then((site) => {
+  void callSite(n).then(async (site) => {
+    const written = site.at ? void 0 : (await definitionsOf(n))[0];
     const line = row.querySelector(".site-line");
-    if (line && row.dataset.id === n.id) line.innerHTML = siteHtml(site);
+    if (line && row.dataset.id === n.id) {
+      line.innerHTML = written ? `<span class="site">${fileLink(written.file, written.line, 1, `${base(written.file)}:${written.line}`)} <span class="dim">matched by URL</span></span>` : siteHtml(site);
+    }
   });
 }
 function upsert(n) {
@@ -1632,15 +1746,27 @@ async function tabBody(n, tab) {
         ${prettyBody(n.resBody, n.resHeaders)}`}
         <h4>Response headers</h4>${headerList(n.resHeaders)}`;
     }
-    case "initiator": {
-      const frames = (await mapStack(n.initiator, 400)).filter(isAppFrame);
-      if (!frames.length) return '<p class="note">No line in your code is on the call stack. The request was started by Angular itself, for example an <code>httpResource</code>, <code>resource</code> or <code>effect</code> reacting to a signal. Look for the signal or input that feeds it.</p>';
-      const seen = /* @__PURE__ */ new Set();
-      const picks = frames.filter((f) => !seen.has(f.orig.file) && !!seen.add(f.orig.file)).slice(0, 3);
-      const blocks = await Promise.all(picks.map((f, i) => codeBlock(f.orig.file, f.orig.line, { tone: "focus", label: `${i === 0 ? "Called in" : "Triggered by"} ${f.orig.file}:${f.orig.line}` })));
-      return blocks.join("");
-    }
+    case "initiator":
+      return codeTab(n);
   }
+}
+var MAX_FILES = 8;
+async function codeTab(n) {
+  const frames = (await mapStack(n.initiator, 400)).filter(isAppFrame);
+  const seen = /* @__PURE__ */ new Set();
+  const picks = frames.filter((f) => !seen.has(f.orig.file) && !!seen.add(f.orig.file)).slice(0, MAX_FILES);
+  const blocks = await Promise.all(picks.map((f, i) => codeBlock(f.orig.file, f.orig.line, { tone: "focus", label: `${i === 0 ? "Called in" : "Triggered by"} ${f.orig.file}:${f.orig.line}` })));
+  const written = (await definitionsOf(n)).filter((d) => !frames.some((f) => f.orig.file === d.file && f.orig.line === d.line));
+  const label = written.length > 1 ? "Possibly written in" : "Written in";
+  const defs = await Promise.all(written.map((d) => codeBlock(d.file, d.line, { after: 6, label: `${label} ${d.file}:${d.line}` })));
+  const why = defs.length ? '<p class="note">Found by matching the method and URL in your sources, not by tracing the call.</p>' : "";
+  const none = frames.length ? "" : '<p class="note">No line in your code is on the call stack. The request was started by Angular itself, for example an <code>httpResource</code>, <code>resource</code> or <code>effect</code> reacting to a signal. Look for the signal or input that feeds it.</p>';
+  return `${none}${blocks.join("")}${why}${defs.join("")}${nearbyHtml(n)}`;
+}
+function nearbyHtml(n) {
+  const { after, before } = nearbyCalls(n, apiCalls().filter((x) => !isTransfer(x)));
+  const list2 = (title, calls, gap) => calls.length ? `<div class="box related"><h3>${title}</h3>${calls.map((x) => `<p><button type="button" class="link" data-req="${esc(x.id)}">${esc(x.method)} ${esc(nameOf(x.url))}</button> <span class="note">${fmtMs(Math.max(0, gap(x)))} later</span></p>`).join("")}<p class="note">Linked by timing only.</p></div>` : "";
+  return list2("Requests that followed", after, (x) => x.start - (n.end ?? n.start)) + list2("Started right after", before, (x) => n.start - (x.end ?? x.start));
 }
 var backBtn = `<button type="button" class="btn icon" data-act="back" aria-label="Back to the list">
   <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1746,6 +1872,11 @@ function init3() {
     if (closest(e, '[data-act="to-requests"]')) {
       emit("to-requests", n);
       emit("goto-tab", "requests");
+      return;
+    }
+    const req2 = closest(e, "[data-req]")?.dataset.req;
+    if (req2) {
+      void openDetail(req2);
       return;
     }
     const errKey = closest(e, "[data-err-key]")?.dataset.errKey;

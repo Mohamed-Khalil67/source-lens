@@ -1,6 +1,6 @@
 // Code view: real source lines inside the panel, read from the dev server's
 // source maps (sourcesContent). No editor or file access needed.
-import { findSource } from '../../shared/sourcemap';
+import { allSources, findSource } from '../../shared/sourcemap';
 import { closest, esc } from './dom';
 import { fileLink } from './editor';
 import { pageScripts } from './rpc';
@@ -65,6 +65,10 @@ export function snippetHtml(file: string, text: string, line: number, { before =
 }
 
 // Looks up the source and renders it.
+export async function projectSources(): Promise<[string, string][]> {
+  return allSources(await pageScripts(true));
+}
+
 export async function codeBlock(file: string | null | undefined, line: number | null | undefined, opts: SnippetOptions = {}): Promise<string> {
   if (!file || !line) return '';
   let text = await findSource(file, await pageScripts());

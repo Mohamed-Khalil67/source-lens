@@ -122,6 +122,21 @@ export async function findSource(file: string, scriptUrls: string[]): Promise<st
   return null;
 }
 
+// Every project source file in the given scripts' maps, keyed by path.
+export async function allSources(scriptUrls: string[]): Promise<[string, string][]> {
+  for (const url of scriptUrls) {
+    if (isLibrary(url)) continue;
+    const raw = (await loadMap(url))?.raw;
+    raw?.sources.forEach((s, i) => {
+      const text = raw.sourcesContent?.[i];
+      if (s == null || text == null) return;
+      const clean = cleanSource(s, raw.sourceRoot);
+      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text);
+    });
+  }
+  return [...sourceIndex].filter(([file]) => !isLibrary(file));
+}
+
 export function clearSourceCache(): void {
   cache.clear();
   sourceIndex.clear();
