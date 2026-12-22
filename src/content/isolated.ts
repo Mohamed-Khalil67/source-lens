@@ -280,7 +280,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
     const res = (await chrome.runtime.sendMessage(req).catch(() => null)) as OpenInIdeResult | null;
     if (!res) { picker.toast('Source Lens could not reach the extension. Reload the page and try again.', 'bad'); return; }
     if (!res.ok) { picker.toast(res.reason, 'bad'); return; }
-    const done = res.confirmed ? `Opened ${file}:${line} in ${res.editor}` : `Sent ${file}:${line} to ${res.editor}, not confirmed`;
+    const done = res.confirmed ? `Asked ${res.editor} to open ${file}:${line}` : `Sent ${file}:${line} to ${res.editor}, not confirmed`;
     // WebStorm normally answers, so silence from it is worth a warning.
     const unsure = !res.confirmed && res.editor === 'WebStorm';
     if (!loc) picker.toast(`Template line for <${desc.tag}> not found, so this is the component class. ${done}`, 'warn');

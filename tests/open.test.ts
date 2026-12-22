@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ideUrl, resolveInProject, settingsFor, originOf } from '../src/background/open';
+import { askIdeToOpen, ideOpenUrl } from '../src/shared/ide';
 
 const ROOT = 'C:\\work\\shop-app';
 
@@ -52,4 +53,17 @@ test('origin of a tab url', () => {
   assert.equal(originOf('http://localhost:4200/x?y=1'), 'http://localhost:4200');
   assert.equal(originOf('not a url'), '');
   assert.equal(originOf(undefined), '');
+});
+
+test('the IDE is asked with the query form, which keeps a leading slash', () => {
+  assert.equal(ideOpenUrl(63342, '/home/me/app/a.ts', 3, 1), 'http://127.0.0.1:63342/api/file?file=%2Fhome%2Fme%2Fapp%2Fa.ts&line=3&column=1');
+});
+
+test('a 429 from the IDE is reported as busy, not as a missing IDE', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  for (const [status, answer] of [[200, 'ok'], [429, 'busy'], [404, 'none']] as const) {
+    globalThis.fetch = async () => new Response('', { status });
+    assert.equal(await askIdeToOpen(63342, 'a.ts', 1, 1), answer);
+  }
 });

@@ -1269,7 +1269,7 @@
         toast(res.reason, "bad");
         return;
       }
-      const done = res.confirmed ? `Opened ${file}:${line} in ${res.editor}` : `Sent ${file}:${line} to ${res.editor}, not confirmed`;
+      const done = res.confirmed ? `Asked ${res.editor} to open ${file}:${line}` : `Sent ${file}:${line} to ${res.editor}, not confirmed`;
       const unsure = !res.confirmed && res.editor === "WebStorm";
       if (!loc) toast(`Template line for <${desc.tag}> not found, so this is the component class. ${done}`, "warn");
       else if (!loc.exact) toast(`Approximate line. ${done}`, "warn");

@@ -1,6 +1,21 @@
 // src/shared/messages.ts
 var isRecord = (v) => typeof v === "object" && v !== null;
 
+// src/shared/ide.ts
+function ideOpenUrl(port, path, line, col) {
+  return `http://127.0.0.1:${port}/api/file?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
+}
+var IDE_BUSY = "The IDE is refusing requests: too many in the last minute. Wait a minute and try again.";
+async function askIdeToOpen(port, path, line, col) {
+  try {
+    const res = await fetch(ideOpenUrl(port, path, line, col), { method: "GET", cache: "no-store" });
+    if (res.status === 429) return "busy";
+    return res.ok ? "ok" : "none";
+  } catch {
+    return "none";
+  }
+}
+
 // src/background/open.ts
 var EDITOR_NAME = { vscode: "VS Code", cursor: "Cursor", webstorm: "WebStorm" };
 var DEFAULT_IDE_PORT = 63342;
@@ -33,21 +48,6 @@ function ideUrl(editor, path, line, col) {
   const slashed = encoded.startsWith("/") ? encoded : `/${encoded}`;
   return `${editor === "cursor" ? "cursor" : "vscode"}://file${slashed}:${line}:${col}`;
 }
-async function webstormHttp(port, path, line, col) {
-  const root = `http://127.0.0.1:${port}/api/file`;
-  const urls = [
-    `${root}${path.startsWith("/") ? "" : "/"}${path}:${line}:${col}`,
-    `${root}?file=${encodeURIComponent(path)}&line=${line}&column=${col}`
-  ];
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, { method: "GET", cache: "no-store" });
-      if (res.ok) return true;
-    } catch {
-    }
-  }
-  return false;
-}
 function originOf(url) {
   try {
     return url ? new URL(url).origin : "";
@@ -62,8 +62,10 @@ async function openInIde(tab, req) {
   const resolved = resolveInProject(req.file, s.root, s.editor);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const name = EDITOR_NAME[s.editor];
-  if (s.editor === "webstorm" && await webstormHttp(s.idePort, resolved.path, req.line, req.col)) {
-    return { ok: true, editor: name, confirmed: true };
+  if (s.editor === "webstorm") {
+    const answer = await askIdeToOpen(s.idePort, resolved.path, req.line, req.col);
+    if (answer === "ok") return { ok: true, editor: name, confirmed: true };
+    if (answer === "busy") return { ok: false, reason: IDE_BUSY };
   }
   const url = ideUrl(s.editor, resolved.path, req.line, req.col);
   try {

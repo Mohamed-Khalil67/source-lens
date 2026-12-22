@@ -40,7 +40,7 @@
       <div id="ide-fields" hidden>
       <label for="ide-port">IDE port</label>
       <input id="ide-port" name="idePort" type="number" min="1" max="65535" inputmode="numeric" placeholder="63342">
-      <p class="help">WebStorm's built-in server, <code>63342</code> by default (Settings &rsaquo; Build, Execution, Deployment &rsaquo; Debugger). Turn on <em>Allow unsigned requests</em> there so links open.</p>
+      <p class="help">WebStorm's built-in server, <code>63342</code> by default. Install the <em>IDE Remote Control</em> plugin (Settings &rsaquo; Plugins) to open files. Also turn on <em>Allow unsigned requests</em> (search Settings for &ldquo;unsigned&rdquo;), or the IDE asks you to confirm every open.</p>
       <div class="row">
         <button type="button" class="btn ghost small" id="ide-test">Test editor link</button>
         <span class="saved" id="ide-status" role="status"></span>

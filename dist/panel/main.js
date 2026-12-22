@@ -1,3 +1,18 @@
+// src/shared/ide.ts
+function ideOpenUrl(port2, path, line, col) {
+  return `http://127.0.0.1:${port2}/api/file?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
+}
+var IDE_BUSY = "The IDE is refusing requests: too many in the last minute. Wait a minute and try again.";
+async function askIdeToOpen(port2, path, line, col) {
+  try {
+    const res2 = await fetch(ideOpenUrl(port2, path, line, col), { method: "GET", cache: "no-store" });
+    if (res2.status === 429) return "busy";
+    return res2.ok ? "ok" : "none";
+  } catch {
+    return "none";
+  }
+}
+
 // src/shared/messages.ts
 var PANEL_PORT = "source-lens-panel";
 
@@ -217,21 +232,8 @@ var S = {
 
 // src/panel/core/editor.ts
 var DEFAULT_IDE_PORT = 63342;
-async function openViaIde(path, line, col) {
-  const port2 = S.settings.idePort || DEFAULT_IDE_PORT;
-  const root = `http://127.0.0.1:${port2}/api/file`;
-  const urls = [
-    `${root}/${path}:${line}:${col}`,
-    `${root}?file=${encodeURIComponent(path)}&line=${line}&column=${col}`
-  ];
-  for (const url of urls) {
-    try {
-      const res2 = await fetch(url, { method: "GET", cache: "no-store" });
-      if (res2.ok) return true;
-    } catch {
-    }
-  }
-  return false;
+function openViaIde(path, line, col) {
+  return askIdeToOpen(S.settings.idePort || DEFAULT_IDE_PORT, path, line, col);
 }
 function fileLink(file, line, col, label) {
   if (!file) return '<span class="file-link nofile">source location unavailable</span>';
@@ -2584,9 +2586,9 @@ $("#ide-test").addEventListener("click", () => {
     }
     status.textContent = "Checking\u2026";
     const dir = S.settings.root.replaceAll("\\", "/").replace(/\/$/, "");
-    const ok = await openViaIde(dir ? `${dir}/package.json` : "package.json", 1, 1);
-    if (!ok) status.dataset.tone = "bad";
-    status.textContent = ok ? "WebStorm answered \u2014 links will open there." : `No answer on port ${S.settings.idePort}. Is WebStorm running, with "Allow unsigned requests" on?`;
+    const answer = await openViaIde(dir ? `${dir}/package.json` : "package.json", 1, 1);
+    if (answer !== "ok") status.dataset.tone = "bad";
+    status.textContent = answer === "busy" ? IDE_BUSY : answer === "ok" ? "WebStorm answered. Check that package.json opened: it answers even when it can't find a file." : `No answer on port ${S.settings.idePort}. Is WebStorm running, with the IDE Remote Control plugin installed?`;
   })();
 });
 function siteOrigin(url) {

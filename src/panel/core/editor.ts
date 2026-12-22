@@ -1,4 +1,5 @@
 // Links that open a source file in the user's editor.
+import { askIdeToOpen, type IdeAnswer } from '../../shared/ide';
 import { $, closest, esc } from './dom';
 import type { OpenInIdeRequest, OpenInIdeResult } from '../../shared/messages';
 import { S } from './state';
@@ -22,28 +23,9 @@ export function editorUrl(file: string, line = 1, col = 1): string | null {
   }
 }
 
-// JetBrains IDEs run a built-in web server (63342 by default) that opens a file
-// and focuses the window. It needs "Allow unsigned requests" in Settings ›
-// Build, Execution, Deployment › Debugger. Asking it directly beats handing the
-// OS a `webstorm://` URL: the inspected tab is never navigated away, and we
-// learn whether it actually worked.
-export async function openViaIde(path: string, line: number, col: number): Promise<boolean> {
-  const port = S.settings.idePort || DEFAULT_IDE_PORT;
-  const root = `http://127.0.0.1:${port}/api/file`;
-  // Two shapes, because which one an IDE build accepts varies: the path form
-  // (Windows paths start with a drive letter, POSIX ones keep their slash) and
-  // the query form.
-  const urls = [
-    `${root}/${path}:${line}:${col}`,
-    `${root}?file=${encodeURIComponent(path)}&line=${line}&column=${col}`,
-  ];
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, { method: 'GET', cache: 'no-store' });
-      if (res.ok) return true;
-    } catch { /* IDE not running, or the port is closed: try the next shape */ }
-  }
-  return false;
+// Used by "Test editor link".
+export function openViaIde(path: string, line: number, col: number): Promise<IdeAnswer> {
+  return askIdeToOpen(S.settings.idePort || DEFAULT_IDE_PORT, path, line, col);
 }
 
 export function fileLink(file: string | null | undefined, line?: number | null, col?: number | null, label?: string): string {

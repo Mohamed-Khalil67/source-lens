@@ -1,5 +1,6 @@
 // Source Lens side panel shell: tabs, settings, connection to the inspected
 // tab, live events and the health strip. Feature logic lives in features/.
+import { IDE_BUSY } from '../shared/ide';
 import { PANEL_PORT, type RuntimeEvent } from '../shared/messages';
 import { clearSourceCache } from '../shared/sourcemap';
 import { emit, on, type TabName } from './core/bus';
@@ -175,11 +176,11 @@ $('#ide-test').addEventListener('click', () => {
     status.textContent = 'Checking…';
     // WebStorm takes a path relative to its open project, so a missing folder is fine here.
     const dir = S.settings.root.replaceAll('\\', '/').replace(/\/$/, '');
-    const ok = await openViaIde(dir ? `${dir}/package.json` : 'package.json', 1, 1);
-    if (!ok) status.dataset.tone = 'bad';
-    status.textContent = ok
-      ? 'WebStorm answered — links will open there.'
-      : `No answer on port ${S.settings.idePort}. Is WebStorm running, with "Allow unsigned requests" on?`;
+    const answer = await openViaIde(dir ? `${dir}/package.json` : 'package.json', 1, 1);
+    if (answer !== 'ok') status.dataset.tone = 'bad';
+    status.textContent = answer === 'busy' ? IDE_BUSY : answer === 'ok'
+      ? 'WebStorm answered. Check that package.json opened: it answers even when it can\'t find a file.'
+      : `No answer on port ${S.settings.idePort}. Is WebStorm running, with the IDE Remote Control plugin installed?`;
   })();
 });
 

@@ -2,6 +2,7 @@
 // Alt+click works with the side panel closed (architecture AD-5). The file path
 // came from page data, so every path is checked against the project folder
 // here before anything is opened (INV-2).
+import { askIdeToOpen, IDE_BUSY } from '../shared/ide';
 import type { OpenInIdeRequest, OpenInIdeResult } from '../shared/messages';
 
 export type Editor = 'vscode' | 'cursor' | 'webstorm';
@@ -51,23 +52,6 @@ export function ideUrl(editor: Editor, path: string, line: number, col: number):
   return `${editor === 'cursor' ? 'cursor' : 'vscode'}://file${slashed}:${line}:${col}`;
 }
 
-// WebStorm's built-in server answers directly, which tells us whether it worked.
-// It needs "Allow unsigned requests" in the IDE's debugger settings.
-async function webstormHttp(port: number, path: string, line: number, col: number): Promise<boolean> {
-  const root = `http://127.0.0.1:${port}/api/file`;
-  const urls = [
-    `${root}${path.startsWith('/') ? '' : '/'}${path}:${line}:${col}`,
-    `${root}?file=${encodeURIComponent(path)}&line=${line}&column=${col}`,
-  ];
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, { method: 'GET', cache: 'no-store' });
-      if (res.ok) return true;
-    } catch { /* IDE not running: try the next form, then the URL scheme */ }
-  }
-  return false;
-}
-
 export function originOf(url: string | undefined): string {
   try { return url ? new URL(url).origin : ''; } catch { return ''; }
 }
@@ -79,8 +63,11 @@ export async function openInIde(tab: chrome.tabs.Tab, req: OpenInIdeRequest): Pr
   const resolved = resolveInProject(req.file, s.root, s.editor);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
   const name = EDITOR_NAME[s.editor];
-  if (s.editor === 'webstorm' && await webstormHttp(s.idePort, resolved.path, req.line, req.col)) {
-    return { ok: true, editor: name, confirmed: true };
+  if (s.editor === 'webstorm') {
+    const answer = await askIdeToOpen(s.idePort, resolved.path, req.line, req.col);
+    if (answer === 'ok') return { ok: true, editor: name, confirmed: true };
+    // The IDE is there, so the URL scheme would only hide why nothing opened.
+    if (answer === 'busy') return { ok: false, reason: IDE_BUSY };
   }
   const url = ideUrl(s.editor, resolved.path, req.line, req.col);
   // An external-protocol URL is handed to the OS; the page itself stays put.
