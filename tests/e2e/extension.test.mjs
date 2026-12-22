@@ -375,7 +375,8 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
         return t.opened[0];
       };
       // The full path: without the project folder WebStorm is asked for a relative one.
-      const asked = (file, line) => new RegExp(`file=${path.join(FIXTURE, file).replaceAll('.', '\\.')}&line=${line}&`);
+      // The IDE is asked with forward slashes, on Windows too.
+      const asked = (file, line) => new RegExp(`file=${path.join(FIXTURE, file).replaceAll('\\', '/').replaceAll('.', '\\.')}&line=${line}&`);
       const postRow = "[...document.querySelectorAll('#net-rows tr')].find((r) => r.querySelector('.nm').textContent.includes('POST'))";
 
       assert.match(await follow("document.querySelector('#act-list .where .file-link')"), asked(CARD, clickLine()));
