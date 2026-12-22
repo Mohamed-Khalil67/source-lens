@@ -1,0 +1,9 @@
+<h2>Fresh products</h2>
+<button type="button" id="search" (click)="keyword.set('milk')">Search milk</button>
+<div id="note" contenteditable="true">my private note</div>
+@for (product of list.value(); track product.id) {
+  <app-product-card
+    [product]="product"
+    (addToCart)="onAddToCart($event)"
+  />
+}

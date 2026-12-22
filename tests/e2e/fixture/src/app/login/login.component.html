@@ -1,0 +1,8 @@
+<form (submit)="onSubmit($event, email.value)">
+  <input #email type="email" name="email" />
+  <label>
+    <input type="checkbox" name="remember" />
+    Keep me signed in
+  </label>
+  <button type="submit">Sign in</button>
+</form>

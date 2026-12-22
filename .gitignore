@@ -3,3 +3,6 @@ dist/**/*.map
 .idea/
 .test-build/
 graphify-out/
+tests/e2e/fixture/node_modules/
+tests/e2e/fixture/.angular/
+tests/e2e/fixture/dist/

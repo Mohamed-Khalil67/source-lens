@@ -58,3 +58,14 @@ scripts/build.mjs          esbuild: one bundle per entry, copies static/ into di
 ```
 
 `npm run typecheck` runs the strict TypeScript check. Rules for coding agents are in [AGENTS.md](AGENTS.md).
+
+## Tests
+
+```bash
+npm run typecheck
+npm test                              # unit tests
+(cd tests/e2e/fixture && npm ci)      # once
+npm run test:e2e                      # builds, then drives the extension in Chromium
+```
+
+The browser tests run the built extension against a small Angular app in `tests/e2e/fixture`, with a stand-in for WebStorm. They need ports 4310 and 63342 free, so close WebStorm first. If Playwright has no browser yet, run `npx playwright install chromium`. GitHub Actions runs all of this on every push.

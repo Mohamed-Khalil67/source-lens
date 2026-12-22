@@ -1,0 +1,10 @@
+<article>
+  <h3>{{ product().title }}</h3>
+  <button
+    type="button"
+    title="Add to cart"
+    (click)="addToCart.emit(product().id)"
+  >
+    <span>+</span>
+  </button>
+</article>
