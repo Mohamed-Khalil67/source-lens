@@ -3,7 +3,8 @@
 Made with BMAD's edge-case method (`bmad-review`, edge-case lens): walk each
 branch and boundary the panel's output depends on, and keep only the paths that
 have a visible result. **Unit** = `npm test`, **Browser** = `npm run test:e2e`
-(a real Chromium with the extension, on `tests/e2e/fixture`).
+(a real Chromium with the extension, on `tests/e2e/fixture`). GitHub runs both
+on Linux, Windows and macOS.
 
 ## Clicks
 
@@ -17,8 +18,8 @@ have a visible result. **Unit** = `npm test`, **Browser** = `npm run test:e2e`
 | Server error after a click | Marked on the card and in Network | Browser |
 | More than 300 console messages a second | Says how many were skipped | Browser |
 | Copy report | Values in URLs hidden, place of click named | Unit, Browser |
-| Click that removes its own element | Card still written | Manual |
-| Element outside any Angular component | "No source found" | Manual |
+| Click that removes its own element | Card still names the line | Browser |
+| Element outside any Angular component | "No source found" | Browser |
 
 ## Alt+click and Pick
 
@@ -62,7 +63,7 @@ have a visible result. **Unit** = `npm test`, **Browser** = `npm run test:e2e`
 |---|---|---|
 | Component, template line, layout warnings | Shown | Browser |
 | Picked element removed | Panel keeps working | Browser |
-| Server-rendered and zoned apps | Badges match the app | Manual |
+| Server-rendered, hydrated, zoned app | SSR badge, no zoneless badge, transfer cache listed, right lines | Manual, checked once on a copy of the fixture |
 
 ## The panel and the editor
 
@@ -74,4 +75,4 @@ have a visible result. **Unit** = `npm test`, **Browser** = `npm run test:e2e`
 | Paths outside the project folder, `..` | Refused | Unit |
 | WebStorm busy (429) or missing | Says which | Unit |
 | Real VS Code, docked side panel | Every file link lands on its line | Manual |
-| Real WebStorm, Windows, macOS | Same | Manual, not yet run on Windows or macOS |
+| Real editor on Windows or macOS; real WebStorm | Same | Not yet run; the automated runs use a stand-in for the editor |
