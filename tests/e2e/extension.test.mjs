@@ -127,6 +127,21 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.until('two cards', async () => (await t.clicks()).length === 2);
       assert.ok((await t.clicks()).every((c) => c.includes(`“x${'🍋'.repeat(19)}”`)), String(await t.clicks()));
     });
+    test('a click that removes its own element still names the line', async () => {
+      await t.open('/', { loggedIn: true });
+      await t.page.evaluate(() => document.querySelector('button[title="Add to cart"]').addEventListener('click', (e) => e.currentTarget.closest('app-product-card').remove()));
+      await add().locator('span').click(); // the handler is on the button, one level up
+      assert.match(await card(/product-card/), new RegExp(`product-card\\.component\\.html:${clickLine()}(?!\\d)`));
+      assert.equal(await add().count(), 0);
+    });
+
+    test('an element outside any component says no source was found', async () => {
+      await t.open('/');
+      await t.page.evaluate(() => { const b = document.createElement('button'); b.id = 'loose'; b.textContent = 'Loose'; document.body.append(b); });
+      await t.page.locator('#loose').click();
+      assert.match(await card(/Loose/), /No source found/);
+      await t.page.evaluate(() => document.querySelector('#loose').remove());
+    });
   });
 
   describe('Alt+click and Pick', () => {
