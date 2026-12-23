@@ -1790,8 +1790,8 @@ function emptyText() {
     which means the transfer cache is off, the data is resolved server-side only, or the page was served from a cache.
     <b>Navigate inside the app</b> (a route change runs HttpClient in the browser) to see client-side calls.`;
 }
-var isDetailTab = (v) => v === "initiator" || v === "exchange";
-var detailTab = "exchange";
+var isDetailTab = (v) => v === "initiator" || v === "request" || v === "response";
+var detailTab = "request";
 function prettyBody(b, headers) {
   if (!b) return '<p class="note">No body.</p>';
   if (!b.text) return `<p class="note">${esc(b.note ?? "Empty body.")}</p>`;
@@ -1869,17 +1869,14 @@ async function meaningHtml(n) {
 }
 function tabsFor(n) {
   const tabs = isTransfer(n) ? [] : [["initiator", "Code"]];
-  tabs.push(["exchange", "Request and response"]);
+  tabs.push(["request", "Request"], ["response", "Response"]);
   return tabs;
 }
 async function tabBody(n, tab) {
   const dur = n.end ? n.end - n.start : null;
   switch (tab) {
-    case "exchange": {
+    case "request": {
       const first = Math.min(...apiCalls().map((x) => x.start));
-      const headers = (label, list2) => `<details class="exch sub"><summary>${label} <span class="sub">${list2?.length ?? 0}</span></summary>${headerList(list2)}</details>`;
-      const j = parsedJson(n);
-      const answer = n.status == null ? '<p class="note">Waiting for the response\u2026</p>' : j ? `<div class="json">${jsonTree(j.value)}</div>` : `<input type="search" class="find" placeholder="Find in response" aria-label="Find in response">${prettyBody(n.resBody, n.resHeaders)}`;
       return `
         <dl class="kv">
           <dt>URL</dt><dd>${esc(n.url)}</dd>
@@ -1889,10 +1886,17 @@ async function tabBody(n, tab) {
           <dt>Started</dt><dd>${fmtMs(n.start - first)} after the first call</dd>
           <dt>Took</dt><dd>${fmtMs(dur)}${n.size ? ` \xB7 ${fmtSize(n.size)}` : ""}</dd>
         </dl>
-        <details class="exch"${n.reqBody ? " open" : ""}><summary>Request <span class="sub">${n.reqBody ? "body sent" : "no body"}</span></summary>
-          ${n.reqBody ? prettyBody(n.reqBody, n.reqHeaders) : ""}${headers("Request headers", n.reqHeaders)}</details>
-        <details class="exch" open><summary>Response <span class="sub">${n.status ?? "waiting"}</span></summary>
-          ${answer}${headers("Response headers", n.resHeaders)}</details>`;
+        ${n.reqBody ? `<h4>Body sent</h4>${prettyBody(n.reqBody, n.reqHeaders)}` : ""}
+        <h4>Request headers</h4>${headerList(n.reqHeaders)}`;
+    }
+    case "response": {
+      if (n.status == null) return '<p class="note">Waiting for the response\u2026</p>';
+      const j = parsedJson(n);
+      return `
+        ${j ? `<div class="json">${jsonTree(j.value)}</div>` : `
+        <input type="search" class="find" placeholder="Find in response" aria-label="Find in response">
+        ${prettyBody(n.resBody, n.resHeaders)}`}
+        <h4>Response headers</h4>${headerList(n.resHeaders)}`;
     }
     case "initiator":
       return codeTab(n);
@@ -1949,8 +1953,8 @@ async function renderDetail(id, keepTab = false) {
     </div>`;
 }
 function firstTab(n, tabs) {
-  if (["4xx", "5xx", "failed"].includes(statusClass(n))) return "exchange";
-  return tabs.some(([t]) => t === "initiator") ? "initiator" : "exchange";
+  if (["4xx", "5xx", "failed"].includes(statusClass(n))) return "response";
+  return tabs.some(([t]) => t === "initiator") ? "initiator" : "response";
 }
 async function openDetail(id) {
   selectedId = id;
@@ -2043,7 +2047,7 @@ function init3() {
   detail.addEventListener("input", (e) => {
     const box = e.target;
     if (!(box instanceof HTMLInputElement) || !box.matches(".find")) return;
-    const pre = $maybe(".body-pre", box.closest("details") ?? detail);
+    const pre = $maybe(".body-pre", detail);
     if (!pre) return;
     const raw = pre.dataset.raw ?? (pre.dataset.raw = pre.textContent ?? "");
     const q = box.value;

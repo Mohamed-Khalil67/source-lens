@@ -141,18 +141,16 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await back();
     });
 
-    test('the request and the response are one tab, with the headers folded away', async () => {
+    test('a call has a Code, a Request and a Response tab', async () => {
       await t.open('/');
       await call('/api/v1/products', { method: 'POST', body: '{"q":1}' });
       await openCall(/^POST products/);
       const tabs = await t.panel.evaluate(() => [...document.querySelectorAll('#net-detail [role="tab"]')].map((b) => b.textContent));
-      assert.deepEqual(tabs, ['Code', 'Request and response']);
-      await click('#net-detail [data-tab="exchange"]');
-      const state = () => t.panel.evaluate(() => [...document.querySelectorAll('#net-detail details.exch')]
-        .map((d) => [d.querySelector('summary').textContent.replace(/\s+/g, ' ').replace(/ \d+$/, '').trim(), d.open]));
-      // The request opens when it sent a body; the response always; the headers never until asked.
-      assert.deepEqual(await state(), [['Request body sent', true], ['Request headers', false], ['Response', true], ['Response headers', false]]);
-      assert.deepEqual(await t.panel.evaluate(() => [...document.querySelectorAll('#net-detail .tab-body > details.exch > summary .sub')].map((e) => e.textContent)), ['body sent', '200']);
+      assert.deepEqual(tabs, ['Code', 'Request', 'Response']);
+      await click('#net-detail [data-tab="request"]');
+      assert.match(await textOf('#net-detail .tab-body'), /Body sent/);
+      await click('#net-detail [data-tab="response"]');
+      assert.match(await textOf('#net-detail .tab-body'), /Response headers/);
       await back();
     });
 

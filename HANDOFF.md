@@ -1,6 +1,6 @@
 # Handoff
 
-Where the work stands, for a new session. State as of version 0.12.0. Update or
+Where the work stands, for a new session. State as of version 0.12.1. Update or
 delete this file as things change.
 
 ## Start here
@@ -46,7 +46,7 @@ ticked). It has never been confirmed working on their machine.
   API address setting removed; more editors; whole files shown in Inspect.
 - 0.9.0: Inspect like F12: full-height element tree beside the code, draggable
   divider, panel in its own window, a component's own template.
-- 0.12.0 also: the Network detail has two tabs, Code and "Request and response" (tab key `exchange`): a summary list, then a Request section (open when a body was sent) and a Response section (open), each with its headers folded in a nested `<details>`. Find-in-response looks only inside its own section. Failures open on this tab; otherwise Code first.
+- 0.12.1: the merged "Request and response" tab (tried in 0.12.0) is undone at the owner's request: the Network detail has Code, Request and Response tabs again (keys `initiator`, `request`, `response`). The Types removal stays.
 - 0.12.0: the Network "Types" tab is removed (TypeScript interfaces and Angular service generated from a response): off the click-to-code path, guessed from one response, and extra code to keep. `types.ts`, `shared/schema.ts` and their tests are gone; Copy as fetch / cURL / response stay.
 - 0.11.2 also: the pop-out window opens focused and centered (`focused: true`, then `windows.update({ focused, drawAttention })` after the docked panel closes, since closing it hands focus back to the browser window). Chrome has no always-on-top for normal windows; on Windows a window can still go behind when the user clicks the browser. Checked: popup `focused: true`, browser window `false`.
 - 0.11.2: the default side panel is switched off at start (`setOptions({ enabled: false })`). Found with the real side panel in Chromium over the debugging port: with the default on, Chrome showed the default panel on every other tab as soon as one was open, so 0.11.0/0.11.1 did not give one panel per tab. Now verified there: open on tab A makes one `?tab=A` panel, tab B has none and A's comes back, pop-out closes the docked panel and opens `?tabId=A`, dock-back does the reverse. Method: Playwright Chromium with `--remote-debugging-port`, `/json/list` for the panel targets, clicks by `Runtime.evaluate` with `userGesture: true`.

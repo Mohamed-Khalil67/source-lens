@@ -413,15 +413,6 @@ figure.code .ln.hl .no { color: var(--ink); font-weight: 650; }
 .subtabs [role="tab"][aria-selected="true"] { color: var(--lens); }
 .subtabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 4px -1px; border-block-end: 2px solid var(--lens); }
 .tab-body h4 { margin: 14px 0 4px; font-size: 12px; font-weight: 650; color: var(--ink-2); }
-/* One tab for the call: Request and Response sections, headers folded inside each. */
-.exch { margin-block-start: 10px; border-block-start: 1px solid var(--line); }
-.exch.sub { margin-block-start: 6px; border-block-start: 0; }
-.exch > summary { display: flex; align-items: center; gap: 6px; padding-block: 8px 4px; font-size: 12px; font-weight: 650; color: var(--ink-2); cursor: pointer; list-style: none; }
-.exch.sub > summary { font-weight: 500; padding-block: 4px; }
-.exch > summary::-webkit-details-marker { display: none; }
-.exch > summary::before { content: ""; border: 4px solid transparent; border-inline-start: 6px solid currentColor; border-inline-end: 0; }
-.exch[open] > summary::before { rotate: 90deg; }
-.exch > summary .sub { font-weight: 400; color: var(--ink-3); }
 .find { inline-size: 100%; margin-bottom: 6px; font: inherit; padding: 5px 8px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); }
 pre.body-pre { margin: 0; padding: 8px; max-block-size: 420px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); }
 mark { background: light-dark(#ffe58a, #6b5410); color: inherit; }

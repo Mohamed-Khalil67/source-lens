@@ -364,10 +364,10 @@ function emptyText(): string {
 }
 
 // ───────────── detail (drill-down over the list) ─────────────
-// The code that made the call, and the call itself: what went out and what came back.
-type DetailTab = 'initiator' | 'exchange';
-const isDetailTab = (v: string | undefined): v is DetailTab => v === 'initiator' || v === 'exchange';
-let detailTab: DetailTab = 'exchange';
+// The code that made the call, what went out, and what came back.
+type DetailTab = 'initiator' | 'request' | 'response';
+const isDetailTab = (v: string | undefined): v is DetailTab => v === 'initiator' || v === 'request' || v === 'response';
+let detailTab: DetailTab = 'request';
 
 function prettyBody(b: Body | null | undefined, headers: Header[] | undefined): string {
   if (!b) return '<p class="note">No body.</p>';
@@ -457,22 +457,15 @@ async function meaningHtml(n: NetEntry): Promise<string> {
 function tabsFor(n: NetEntry): [DetailTab, string][] {
   // A transfer-cache entry has no browser call stack, so no Code tab.
   const tabs: [DetailTab, string][] = isTransfer(n) ? [] : [['initiator', 'Code']];
-  tabs.push(['exchange', 'Request and response']);
+  tabs.push(['request', 'Request'], ['response', 'Response']);
   return tabs;
 }
 
 async function tabBody(n: NetEntry, tab: DetailTab): Promise<string> {
   const dur = n.end ? n.end - n.start : null;
   switch (tab) {
-    case 'exchange': {
+    case 'request': {
       const first = Math.min(...apiCalls().map((x) => x.start));
-      // Closed until asked for: the headers are rarely what you came for.
-      const headers = (label: string, list: Header[] | undefined): string =>
-        `<details class="exch sub"><summary>${label} <span class="sub">${list?.length ?? 0}</span></summary>${headerList(list)}</details>`;
-      const j = parsedJson(n);
-      const answer = n.status == null ? '<p class="note">Waiting for the response…</p>' : j
-        ? `<div class="json">${jsonTree(j.value)}</div>`
-        : `<input type="search" class="find" placeholder="Find in response" aria-label="Find in response">${prettyBody(n.resBody, n.resHeaders)}`;
       return `
         <dl class="kv">
           <dt>URL</dt><dd>${esc(n.url)}</dd>
@@ -482,10 +475,17 @@ async function tabBody(n: NetEntry, tab: DetailTab): Promise<string> {
           <dt>Started</dt><dd>${fmtMs(n.start - first)} after the first call</dd>
           <dt>Took</dt><dd>${fmtMs(dur)}${n.size ? ` · ${fmtSize(n.size)}` : ''}</dd>
         </dl>
-        <details class="exch"${n.reqBody ? ' open' : ''}><summary>Request <span class="sub">${n.reqBody ? 'body sent' : 'no body'}</span></summary>
-          ${n.reqBody ? prettyBody(n.reqBody, n.reqHeaders) : ''}${headers('Request headers', n.reqHeaders)}</details>
-        <details class="exch" open><summary>Response <span class="sub">${n.status ?? 'waiting'}</span></summary>
-          ${answer}${headers('Response headers', n.resHeaders)}</details>`;
+        ${n.reqBody ? `<h4>Body sent</h4>${prettyBody(n.reqBody, n.reqHeaders)}` : ''}
+        <h4>Request headers</h4>${headerList(n.reqHeaders)}`;
+    }
+    case 'response': {
+      if (n.status == null) return '<p class="note">Waiting for the response…</p>';
+      const j = parsedJson(n);
+      return `
+        ${j ? `<div class="json">${jsonTree(j.value)}</div>` : `
+        <input type="search" class="find" placeholder="Find in response" aria-label="Find in response">
+        ${prettyBody(n.resBody, n.resHeaders)}`}
+        <h4>Response headers</h4>${headerList(n.resHeaders)}`;
     }
     case 'initiator':
       return codeTab(n);
@@ -553,11 +553,11 @@ async function renderDetail(id: string, keepTab = false): Promise<void> {
     </div>`;
 }
 
-// Open the most useful tab first: the call itself for failures, the code otherwise.
+// Open the most useful tab first: Response for failures, the code otherwise.
 function firstTab(n: NetEntry, tabs: [DetailTab, string][]): DetailTab {
   // A failure explains itself in the response; otherwise the code is the point.
-  if (['4xx', '5xx', 'failed'].includes(statusClass(n))) return 'exchange';
-  return tabs.some(([t]) => t === 'initiator') ? 'initiator' : 'exchange';
+  if (['4xx', '5xx', 'failed'].includes(statusClass(n))) return 'response';
+  return tabs.some(([t]) => t === 'initiator') ? 'initiator' : 'response';
 }
 
 export async function openDetail(id: string): Promise<void> {
@@ -651,7 +651,7 @@ export function init(): void {
   detail.addEventListener('input', (e) => {
     const box = e.target;
     if (!(box instanceof HTMLInputElement) || !box.matches('.find')) return;
-    const pre = $maybe('.body-pre', box.closest('details') ?? detail); // the response's, not the request's
+    const pre = $maybe('.body-pre', detail);
     if (!pre) return;
     const raw = pre.dataset.raw ?? (pre.dataset.raw = pre.textContent ?? '');
     const q = box.value;

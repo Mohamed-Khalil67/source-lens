@@ -3,7 +3,7 @@
   "name": "Source Lens",
   "short_name": "Source Lens",
   "description": "Open the source line of any element in your IDE, and see what each click, request and error in your Angular app comes from.",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "minimum_chrome_version": "125",
   "icons": {
     "16": "icons/icon-16.png",
