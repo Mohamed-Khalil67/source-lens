@@ -3,9 +3,19 @@
 import { isRecord, type OpenInIdeRequest, type OpenInIdeResult } from '../shared/messages';
 import { openInIde } from './open';
 
+// The panel belongs to the tab it was opened on: it is not shown on the others, and each tab
+// gets a panel of its own. (Chrome would otherwise keep one panel open across the whole window.)
+// The setting survives restarts, so an older install's "open for the window" is switched off here.
 chrome.sidePanel
-  .setPanelBehavior({ openPanelOnActionClick: true })
+  .setPanelBehavior({ openPanelOnActionClick: false })
   .catch((err: unknown) => console.error('Source Lens: setPanelBehavior failed', err));
+
+chrome.action.onClicked.addListener((tab) => {
+  if (tab.id == null) return;
+  // Both calls in the click itself: open() only works in a user gesture. The path tells the panel which tab it is for.
+  void chrome.sidePanel.setOptions({ tabId: tab.id, path: `panel/index.html?tab=${tab.id}`, enabled: true });
+  void chrome.sidePanel.open({ tabId: tab.id }).catch((err: unknown) => console.error('Source Lens: could not open the panel', err));
+});
 
 // Keyboard shortcut → start the picker in the active tab.
 chrome.commands.onCommand.addListener(async (command) => {

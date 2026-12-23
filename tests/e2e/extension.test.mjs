@@ -559,6 +559,56 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.page.bringToFront();
     });
 
+    test('a panel in a window of its own stays when its tab closes, and joins the tab that comes back', async () => {
+      await t.open('/');
+      const ctx = t.panel.context();
+      const sw = ctx.serviceWorkers()[0];
+      const tab = await ctx.newPage();
+      await tab.goto(new URL('/login', t.page.url()).href, { waitUntil: 'networkidle' });
+      const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'http://localhost/login*' }))[0].id);
+      const docked = await ctx.newPage();
+      await docked.goto(t.panel.url().split('?')[0]);
+      const own = await ctx.newPage();
+      await own.goto(`${t.panel.url().split('?')[0]}?tabId=${tabId}`);
+      await own.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
+      // Closing the docked panel leaves the window alone.
+      await docked.close();
+      assert.equal(own.isClosed(), false);
+      // Closing its tab leaves the window, waiting for a choice.
+      await tab.close();
+      await own.locator('#tab-pick option[disabled]').waitFor({ state: 'attached' });
+      assert.equal(own.isClosed(), false);
+      // The page comes back: the window is connected to it again, with no click.
+      const back = await ctx.newPage();
+      await back.goto(new URL('/login', t.page.url()).href, { waitUntil: 'networkidle' });
+      await own.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
+      await t.until('the new tab chosen', () => own.evaluate(() => !document.querySelector('#tab-pick option[disabled]')));
+      await back.close();
+      await own.close();
+      await t.page.bringToFront();
+    });
+
+    test('a side panel opened for one tab stays on that tab', async () => {
+      await t.open('/');
+      const ctx = t.panel.context();
+      const tabId = await ctx.serviceWorkers()[0].evaluate(async () => (await chrome.tabs.query({ url: 'http://localhost/*' }))[0].id);
+      const other = await ctx.newPage();
+      await other.goto(new URL('/login', t.page.url()).href, { waitUntil: 'networkidle' });
+      await other.evaluate(() => { document.title = 'Other tab'; });
+      // The panel as Chrome opens it for a tab: ?tab=<id>. Another tab in front does not move it.
+      const docked = await ctx.newPage();
+      await docked.goto(`${t.panel.url().split('?')[0]}?tab=${tabId}`);
+      await other.bringToFront();
+      await docked.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
+      await new Promise((r) => setTimeout(r, 600));
+      assert.equal(await docked.locator('#tab-pick option[value="follow"]').count(), 0, 'nothing to follow');
+      assert.doesNotMatch(await docked.evaluate(() => document.querySelector('#tab-pick').selectedOptions[0].textContent), /Other tab/);
+      assert.equal(await docked.locator('#own-window').isVisible(), true, 'it can still go to a window of its own');
+      await docked.close();
+      await other.close();
+      await t.page.bringToFront();
+    });
+
     test('file links in the panel open their file and line', async () => {
       await t.open('/', { loggedIn: true });
       await add().click();

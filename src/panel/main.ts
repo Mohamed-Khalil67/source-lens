@@ -257,8 +257,13 @@ function openPort(tabId: number): void {
 
 // `index.html?tabId=123` opens the panel on one tab, as the own-window button does.
 const OWN_WINDOW = Number(new URLSearchParams(location.search).get('tabId')) || null;
+// `index.html?tab=123` is the side panel Chrome opened for one tab (see background/index.ts): it
+// belongs to that tab only, and is hidden on every other.
+const DOCKED_TAB = Number(new URLSearchParams(location.search).get('tab')) || null;
+// Connected to one tab, and stays on it until another is chosen from the list.
+const FIXED = OWN_WINDOW !== null || DOCKED_TAB !== null;
 // null: follow the active tab of this window. A number: stay on that tab, whichever window it is in.
-let pinned: number | null = OWN_WINDOW;
+let pinned: number | null = OWN_WINDOW ?? DOCKED_TAB;
 
 // The panel in a window of its own, for room like a detached F12.
 $('#own-window').hidden = OWN_WINDOW !== null;
@@ -285,13 +290,13 @@ async function renderTabList(): Promise<void> {
   const mine = tabs.find((t) => t.id === S.tabId);
   const options: string[] = [];
   // A docked panel can follow the front tab; one in a window of its own has no front tab of its own to follow.
-  if (OWN_WINDOW === null) options.push(`<option value="${FOLLOW}">${esc(mine ? `Follow the active tab (${tabLabel(mine)})` : 'Follow the active tab')}</option>`);
+  if (!FIXED) options.push(`<option value="${FOLLOW}">${esc(mine ? `Follow the active tab (${tabLabel(mine)})` : 'Follow the active tab')}</option>`);
   else if (pinned === null) options.push('<option value="" disabled>Choose a tab…</option>');
   for (const g of groupTabs(tabs, S.windowId)) {
     options.push(`<optgroup label="${esc(g.name)}">${g.tabs.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join('')}</optgroup>`);
   }
   picker.innerHTML = options.join('');
-  picker.value = pinned === null ? (OWN_WINDOW === null ? FOLLOW : '') : String(pinned);
+  picker.value = pinned === null ? (!FIXED ? FOLLOW : '') : String(pinned);
   picker.title = picker.selectedOptions[0]?.textContent ?? '';
 }
 picker.addEventListener('change', () => {
@@ -306,11 +311,21 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === pinned) {
     pinned = null;
     // Docked: back to following the front tab. In a window of its own there is none: wait for a choice.
-    if (OWN_WINDOW === null) void connect();
+    if (!FIXED) void connect();
     else { S.tabId = null; S.tabUrl = ''; resetView(); renderFramework(); inspect.render(); void showOffline(); }
   }
   scheduleTabList();
 });
+
+// A panel in a window of its own outlives its tab: when the app's tab comes back (the dev server
+// was restarted, the page reopened), it connects to it again by itself.
+let lastSite: string | null = null;
+const originOf = (url: string): string | null => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
+function rejoin(tab: chrome.tabs.Tab): void {
+  if (OWN_WINDOW === null || pinned !== null || lastSite === null || !isPage(tab) || originOf(tab.url ?? '') !== lastSite) return;
+  pinned = tab.id;
+  void connect();
+}
 
 async function connect(): Promise<void> {
   resetView();
@@ -320,6 +335,7 @@ async function connect(): Promise<void> {
   if (tab?.id == null) { S.tabId = null; void renderTabList(); return; }
   S.tabId = tab.id;
   S.tabUrl = tab.url ?? '';
+  lastSite = originOf(S.tabUrl) ?? lastSite;
   applySiteRoot();
   void renderTabList();
   const snap = await send({ type: 'snapshot' });
@@ -358,6 +374,7 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.title || info.url) scheduleTabList();
+  if (info.status === 'complete' && OWN_WINDOW !== null && pinned === null) void chrome.tabs.get(tabId).then(rejoin, () => undefined);
   if (tabId !== S.tabId) return;
   if (info.url) S.tabUrl = info.url;
   if (info.status === 'complete') void connect();

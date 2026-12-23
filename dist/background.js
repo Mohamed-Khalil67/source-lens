@@ -97,7 +97,12 @@ async function openInIde(tab, req) {
 }
 
 // src/background/index.ts
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((err) => console.error("Source Lens: setPanelBehavior failed", err));
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch((err) => console.error("Source Lens: setPanelBehavior failed", err));
+chrome.action.onClicked.addListener((tab) => {
+  if (tab.id == null) return;
+  void chrome.sidePanel.setOptions({ tabId: tab.id, path: `panel/index.html?tab=${tab.id}`, enabled: true });
+  void chrome.sidePanel.open({ tabId: tab.id }).catch((err) => console.error("Source Lens: could not open the panel", err));
+});
 chrome.commands.onCommand.addListener(async (command) => {
   if (command !== "toggle-picker") return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

@@ -2551,7 +2551,9 @@ function openPort(tabId) {
   });
 }
 var OWN_WINDOW = Number(new URLSearchParams(location.search).get("tabId")) || null;
-var pinned = OWN_WINDOW;
+var DOCKED_TAB = Number(new URLSearchParams(location.search).get("tab")) || null;
+var FIXED = OWN_WINDOW !== null || DOCKED_TAB !== null;
+var pinned = OWN_WINDOW ?? DOCKED_TAB;
 $("#own-window").hidden = OWN_WINDOW !== null;
 $("#own-window").addEventListener("click", () => {
   if (S.tabId != null) void chrome.windows.create({ url: `panel/index.html?tabId=${S.tabId}`, type: "popup", width: 1200, height: 800 });
@@ -2572,13 +2574,13 @@ async function renderTabList() {
   const tabs = (await chrome.tabs.query({})).filter((t) => t.id === S.tabId || isPage(t) && allowed.get(siteOrigin(t.url ?? "")) === true).map((t) => ({ id: t.id ?? -1, windowId: t.windowId, title: t.title ?? "", url: t.url ?? "" }));
   const mine = tabs.find((t) => t.id === S.tabId);
   const options = [];
-  if (OWN_WINDOW === null) options.push(`<option value="${FOLLOW}">${esc(mine ? `Follow the active tab (${tabLabel(mine)})` : "Follow the active tab")}</option>`);
+  if (!FIXED) options.push(`<option value="${FOLLOW}">${esc(mine ? `Follow the active tab (${tabLabel(mine)})` : "Follow the active tab")}</option>`);
   else if (pinned === null) options.push('<option value="" disabled>Choose a tab\u2026</option>');
   for (const g of groupTabs(tabs, S.windowId)) {
     options.push(`<optgroup label="${esc(g.name)}">${g.tabs.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</optgroup>`);
   }
   picker.innerHTML = options.join("");
-  picker.value = pinned === null ? OWN_WINDOW === null ? FOLLOW : "" : String(pinned);
+  picker.value = pinned === null ? !FIXED ? FOLLOW : "" : String(pinned);
   picker.title = picker.selectedOptions[0]?.textContent ?? "";
 }
 picker.addEventListener("change", () => {
@@ -2592,7 +2594,7 @@ chrome.windows.onRemoved.addListener(scheduleTabList);
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === pinned) {
     pinned = null;
-    if (OWN_WINDOW === null) void connect();
+    if (!FIXED) void connect();
     else {
       S.tabId = null;
       S.tabUrl = "";
@@ -2604,6 +2606,20 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   }
   scheduleTabList();
 });
+var lastSite = null;
+var originOf = (url) => {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? u.origin : null;
+  } catch {
+    return null;
+  }
+};
+function rejoin(tab) {
+  if (OWN_WINDOW === null || pinned !== null || lastSite === null || !isPage(tab) || originOf(tab.url ?? "") !== lastSite) return;
+  pinned = tab.id;
+  void connect();
+}
 async function connect() {
   resetView();
   const tab = pinned !== null ? await chrome.tabs.get(pinned).catch(() => null) : (await chrome.tabs.query({ active: true, windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }))[0];
@@ -2614,6 +2630,7 @@ async function connect() {
   }
   S.tabId = tab.id;
   S.tabUrl = tab.url ?? "";
+  lastSite = originOf(S.tabUrl) ?? lastSite;
   applySiteRoot();
   void renderTabList();
   const snap = await send({ type: "snapshot" });
@@ -2686,6 +2703,7 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.title || info.url) scheduleTabList();
+  if (info.status === "complete" && OWN_WINDOW !== null && pinned === null) void chrome.tabs.get(tabId).then(rejoin, () => void 0);
   if (tabId !== S.tabId) return;
   if (info.url) S.tabUrl = info.url;
   if (info.status === "complete") void connect();

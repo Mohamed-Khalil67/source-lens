@@ -1,6 +1,6 @@
 # Handoff
 
-Where the work stands, for a new session. State as of version 0.10.0. Update or
+Where the work stands, for a new session. State as of version 0.11.0. Update or
 delete this file as things change.
 
 ## Start here
@@ -46,6 +46,8 @@ ticked). It has never been confirmed working on their machine.
   API address setting removed; more editors; whole files shown in Inspect.
 - 0.9.0: Inspect like F12: full-height element tree beside the code, draggable
   divider, panel in its own window, a component's own template.
+- 0.11.0: the side panel belongs to one tab. The toolbar click (and the shortcut) call `setOptions({tabId, path: panel/index.html?tab=<id>})` then `sidePanel.open({tabId})` in `background/index.ts`; `openPanelOnActionClick` is switched off (it persists, so it is set false explicitly). The panel with `?tab=` has no "follow" choice and stays on its tab until another is picked from the list. NOT verified in a real Chrome: automation cannot click the toolbar icon, only the `?tab=` page behavior is tested. Check by hand: open on tab A, switch to B (panel gone), back to A (panel back).
+- 0.10.1: a panel in a window of its own stays when its tab closes (or the docked panel does) and joins the tab that comes back on the same origin (dev server restarted, page reopened), with no click.
 - 0.10.0 also: a note in the health strip when Angular Source Jump (global `__ngSourceJump`) is on the page. Found on the owner's Chrome, profile 1: Source Lens `dist` and `angular-source-jump` 2.1.0 are both loaded unpacked and enabled; both stop Alt+click in the capture phase, so with both on, Source Lens gets no Alt+click in either load order (measured with `check:live --also-load`). The Pick button then a plain click still works. Chrome 159, Source Lens enabled with its localhost permissions granted, so the earlier guess "wrong folder / old Chrome / shared `__feLensHooked` guard" is refuted for this machine.
 - 0.10.0: a tab list under the title (docked: follow the active tab or pick any page of any window; own window: pick the tab, none is followed). A chosen tab that closes sends a docked panel back to following, and an own-window panel to "Choose a tab". Pure part in `src/shared/tablist.ts`.
 - 0.9.1: the right line for look-alike elements (position and contents only
