@@ -18,7 +18,7 @@ export function initSplit(root: HTMLElement, tree: HTMLElement, divider: HTMLEle
   };
   const saved = Number(localStorage.getItem(KEY));
   if (saved) set(saved);
-  new ResizeObserver(describe).observe(tree); // not root, which outlives these panes
+  new ResizeObserver(describe).observe(root);
 
   divider.addEventListener('pointerdown', (e) => { divider.setPointerCapture(e.pointerId); });
   divider.addEventListener('pointermove', (e) => {

@@ -114,9 +114,13 @@ export interface HoverInfo { name: string | null; selector: string | null }
 export interface LayoutWarning { level: 'error' | 'warn' | 'info'; text: string; hint: string }
 export type LayoutCheck = { warnings: LayoutWarning[] } | { error: string };
 
+// Where an element stands among its parent's elements.
+export interface Spot { index: number; count: number }
 export interface ElementDesc {
   tag: string; id: string; classes: string[]; attrs: string[]; text: string;
-  ancestors?: { tag: string; classes: string[] }[]; // parent first
+  ancestors?: { tag: string; classes: string[]; spot?: Spot }[]; // parent first
+  spot?: Spot;
+  childTags?: string[];
   values?: Record<string, string>; // attribute name → value
 }
 

@@ -5,7 +5,7 @@ import {
   IN, OUT, PANEL_PORT, readPageEvent,
   type BadgeMsg, type DomNode, type ErrPayload, type ErrorEntry, type EvalResult, type FrameworkInfo, type InspectResult,
   type HoverInfo, type LogMsg, type NetEntry, type PanelEvent, type PanelRequest, type ResponseOf,
-  type RuntimeEvent, type Selection, type Snapshot, type PageRequest,
+  type RuntimeEvent, type Selection, type Snapshot, type Spot, type PageRequest,
   type ElementDesc, type OpenInIdeRequest, type OpenInIdeResult,
 } from '../shared/messages';
 import { templateLocation } from '../shared/template';
@@ -214,11 +214,12 @@ declare global { interface Window { __feLensBridge?: boolean } }
     const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
     const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? '';
     const classesOf = (n: Element): string[] => [...n.classList].filter((c) => !c.startsWith('ng-'));
-    const ancestors: { tag: string; classes: string[] }[] = [];
+    const spotOf = (n: Element): Spot => ({ index: n.parentElement ? [...n.parentElement.children].indexOf(n) : 0, count: n.parentElement?.children.length ?? 1 });
+    const ancestors: NonNullable<ElementDesc['ancestors']> = [];
     for (let n = el.parentElement; n && n !== document.body && ancestors.length < 8; n = n.parentElement) {
-      ancestors.push({ tag: n.localName, classes: classesOf(n) });
+      ancestors.push({ tag: n.localName, classes: classesOf(n), spot: spotOf(n) });
     }
-    return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors, values: Object.fromEntries(attrs.map((a) => [a, el.getAttribute(a) ?? ''])) };
+    return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors, spot: spotOf(el), childTags: [...new Set([...el.children].map((c) => c.localName))], values: Object.fromEntries(attrs.map((a) => [a, el.getAttribute(a) ?? ''])) };
   }
 
   function inspect(el: Element): Selection {

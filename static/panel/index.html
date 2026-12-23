@@ -9,11 +9,11 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
+    <h1 class="brand">
       <img src="../icons/icon-32.png" width="20" height="20" alt="">
       <span>Source Lens</span>
       <small class="version" id="version"></small>
-    </div>
+    </h1>
     <div class="fw" id="fw" aria-live="polite"></div>
     <button type="button" class="btn primary" id="pick" aria-pressed="false" title="Pick an element (Alt+Shift+X), or Alt+click on the page">
       <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 1v4M10 15v4M1 10h4M15 10h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -27,9 +27,9 @@
     </button>
   </header>
 
-  <div id="health" class="health-strip" aria-label="Problems on this page" hidden></div>
+  <div id="health" class="health-strip" role="region" aria-label="Problems on this page" hidden></div>
 
-  <div id="settings" popover class="settings">
+  <div id="settings" popover class="settings" role="dialog" aria-label="Settings">
     <form id="settings-form">
       <h2>Settings</h2>
       <label for="root">Project folder</label>
@@ -51,16 +51,26 @@
     </form>
   </div>
 
-  <div class="tabs">
-    <div class="tablist" focusgroup="tablist nomemory" aria-label="Source Lens views">
+  <main class="tabs">
+    <div class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Source Lens views">
       <button type="button" role="tab" id="tab-console" aria-selected="true" focusgroupstart>Console <span class="count" id="con-warn" title="Warnings"></span> <span class="count bad" id="con-count"></span></button>
       <button type="button" role="tab" id="tab-network">Network <span class="count" id="net-count"></span> <span class="count bad" id="net-fail"></span></button>
       <button type="button" role="tab" id="tab-inspect">Inspect</button>
     </div>
 
-    <main class="panels">
+    <div class="panels">
       <section role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" hidden>
-        <div class="wrap" id="inspect"></div>
+        <div id="inspect">
+          <div class="wrap" id="inspect-wait"></div>
+          <div class="split" hidden>
+            <section class="tree-pane" aria-label="Page elements">
+              <header class="dom-sum"></header>
+              <ol class="dom-list" role="tree" aria-label="Page elements"></ol>
+            </section>
+            <div class="divider" role="separator" tabindex="0" aria-label="Size of the element tree" aria-valuemin="20" aria-valuemax="80"></div>
+            <div class="code-pane"></div>
+          </div>
+        </div>
       </section>
 
       <section role="tabpanel" id="panel-console" aria-labelledby="tab-console">
@@ -104,8 +114,8 @@
           <div id="net-detail" class="net-detail" hidden></div>
         </div>
       </section>
-    </main>
-  </div>
+    </div>
+  </main>
 
   <div id="offline" class="offline" hidden></div>
 

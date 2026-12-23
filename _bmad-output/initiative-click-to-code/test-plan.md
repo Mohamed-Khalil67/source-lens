@@ -12,6 +12,8 @@ on Linux, Windows and macOS.
 |---|---|---|
 | Alt+click | Opens the template line; app does not react | Browser |
 | Disabled button | Opens its line | Browser |
+| Click on the very edge of an element (display scaling) | That element, not its parent | Browser |
+| Columns written the same way; loading and loaded branches | Told apart by position and contents; approximate where the template can't know | Unit |
 | Two template lines fit equally | Labelled approximate | Unit |
 | Loop rows, links differing only in address, multi-line tags | The right line | Unit |
 
@@ -79,6 +81,22 @@ Run by hand on [angular-realworld-example-app](https://github.com/gothinkster/an
 Each template element was marked with its true line and the extension was built
 to ignore the marks. 116 reachable elements: Alt+click landed on the line for
 109 and said "approximate" for the other 7; none was wrong without saying so.
+
+Run again for 0.9.1 on an Angular 22 grocery shop (server-rendered, 7 pages),
+1,004 marked elements: 904 right, 92 approximate and 8 wrong without saying so
+before, and all 1,004 right after. The realworld app went from 109 right to 111,
+the other 5 labelled approximate.
+
+## DevTools checks (0.9.1, by hand)
+
+Done through the DevTools protocol on the grocery shop.
+
+| Check | Result |
+|---|---|
+| Panel tree against the browser's own DOM, 5 pages, up to 616 elements | Identical |
+| axe-core 4.14, 6 views, light and dark, 360 and 1200 px | No problems (5 rules broken before) |
+| Choosing 149 rows | Median 34 ms, slowest 91 ms |
+| 9 page reloads | Listeners stay at 62 (3 more per reload before) |
 
 ## Dead and hardcoded code
 

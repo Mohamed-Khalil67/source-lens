@@ -174,10 +174,13 @@
           attrs: [],
           text: "",
           dynamicText: false,
-          parent: stack.at(-1) ?? null
+          parent: stack.at(-1) ?? null,
+          children: [],
+          fixed: true
         };
         const attr = /\s*([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/y;
         let j = i + open[0].length;
+        let structural = false;
         for (; ; ) {
           attr.lastIndex = j;
           const m = attr.exec(src);
@@ -185,6 +188,8 @@
           j = attr.lastIndex;
           const name = (m[1] ?? "").toLowerCase();
           const value = m[2] ?? m[3] ?? m[4] ?? "";
+          if (name.startsWith("*")) structural = true;
+          if (name === "[innerhtml]") node.fixed = false;
           if (name === "class") node.classes = value.split(/\s+/).filter((c2) => c2 && !c2.includes("{{"));
           else if (name === "id") node.id = value;
           else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
@@ -195,11 +200,17 @@
         const t = tail.exec(src);
         i = t ? tail.lastIndex : j + 1;
         nodes.push(node);
+        if (node.parent) {
+          node.parent.children.push(node);
+          if (isWrapper(node.tag) || structural) node.parent.fixed = false;
+        }
         if (!t?.[1] && !VOID.has(node.tag)) stack.push(node);
         continue;
       }
       const block = BLOCK.exec(rest);
       if (block) {
+        const holder = stack.at(-1);
+        if (holder) holder.fixed = false;
         let j = i + block[0].length;
         while (/\s/.test(src.charAt(j))) j++;
         i = src.charAt(j) === "(" ? afterParen(src, j) : j;
@@ -217,6 +228,15 @@
   }
   var squash = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
   var isWrapper = (tag) => tag === "ng-container" || tag === "ng-template" || tag === "ng-content";
+  function scoreSpot(node, spot) {
+    const parent = node.parent;
+    if (!spot || !parent?.fixed || parent.tag.includes("-") || parent.children.length !== spot.count) return 0;
+    return parent.children.indexOf(node) === spot.index ? 0 : -4;
+  }
+  function scoreChildren(node, tags) {
+    if (!tags?.length || node.tag.includes("-") || node.children.some((c) => isWrapper(c.tag) || c.tag === "router-outlet")) return 0;
+    return tags.every((t) => node.children.some((c) => c.tag === t)) ? 0 : -3;
+  }
   function scoreNode(node, desc) {
     let score = 1;
     let missing = 0;
@@ -240,6 +260,7 @@
     }
     const own = squash(node.text);
     if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;
+    score += scoreSpot(node, desc.spot) + scoreChildren(node, desc.childTags);
     let parent = node.parent;
     for (const dom of desc.ancestors ?? []) {
       while (parent && isWrapper(parent.tag)) parent = parent.parent;
@@ -249,7 +270,7 @@
         break;
       }
       const hit = parent.classes.filter((c) => dom.classes.includes(c)).length;
-      score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit);
+      score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit) + scoreSpot(parent, dom.spot);
       parent = parent.parent;
     }
     return { score, missing };
@@ -764,7 +785,8 @@
   function altClick(e) {
     if (!e.altKey || picking) return;
     altSwallow(e);
-    altOpen(hitTest(e.clientX, e.clientY));
+    const at = e.composedPath()[0];
+    altOpen(at instanceof Element && !isOurs(at) ? at : hitTest(e.clientX, e.clientY));
   }
   function setAltPick(cb) {
     const was = altPick !== null;
@@ -1005,11 +1027,12 @@
       const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
       const ownText = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())?.textContent?.trim().slice(0, 40) ?? "";
       const classesOf = (n) => [...n.classList].filter((c) => !c.startsWith("ng-"));
+      const spotOf = (n) => ({ index: n.parentElement ? [...n.parentElement.children].indexOf(n) : 0, count: n.parentElement?.children.length ?? 1 });
       const ancestors = [];
       for (let n = el.parentElement; n && n !== document.body && ancestors.length < 8; n = n.parentElement) {
-        ancestors.push({ tag: n.localName, classes: classesOf(n) });
+        ancestors.push({ tag: n.localName, classes: classesOf(n), spot: spotOf(n) });
       }
-      return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors, values: Object.fromEntries(attrs.map((a) => [a, el.getAttribute(a) ?? ""])) };
+      return { tag: el.localName, id: el.id, classes: classesOf(el), attrs, text: ownText, ancestors, spot: spotOf(el), childTags: [...new Set([...el.children].map((c) => c.localName))], values: Object.fromEntries(attrs.map((a) => [a, el.getAttribute(a) ?? ""])) };
     }
     function inspect(el) {
       const fw = rpc("inspect", el) ?? { chain: [] };

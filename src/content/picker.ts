@@ -377,7 +377,10 @@ function altPress(e: MouseEvent): void {
 function altClick(e: MouseEvent): void {
   if (!e.altKey || picking) return;
   altSwallow(e);
-  altOpen(hitTest(e.clientX, e.clientY));
+  // Chrome's own answer: a click's coordinates are rounded, and at an element's
+  // edge the rounded point can be on its parent.
+  const at = e.composedPath()[0];
+  altOpen(at instanceof Element && !isOurs(at) ? at : hitTest(e.clientX, e.clientY));
 }
 export function setAltPick(cb: ((el: Element) => void) | null): void {
   const was = altPick !== null;

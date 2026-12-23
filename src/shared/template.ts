@@ -1,6 +1,6 @@
 // Template line for a picked element. Shared by the side panel (Inspect tab)
 // and the page-side Alt+click jump, so both find the same line.
-import type { ElementDesc } from './messages';
+import type { ElementDesc, Spot } from './messages';
 import { findSource } from './sourcemap';
 
 // A small Angular template reader: enough to know every element's line, static
@@ -9,6 +9,8 @@ import { findSource } from './sourcemap';
 interface TplNode {
   tag: string; line: number; id: string; classes: string[]; boundClass: boolean;
   attrs: [name: string, value: string][]; text: string; dynamicText: boolean; parent: TplNode | null;
+  children: TplNode[];
+  fixed: boolean; // every child is always there: no @if, @for, *ngIf or <ng-content> among them
 }
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
@@ -76,9 +78,11 @@ export function parseTemplate(text: string): TplNode[] {
       const node: TplNode = {
         tag: (open[1] ?? '').toLowerCase(), line: lineAt(i), id: '', classes: [], boundClass: false,
         attrs: [], text: '', dynamicText: false, parent: stack.at(-1) ?? null,
+        children: [], fixed: true,
       };
       const attr = /\s*([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/y;
       let j = i + open[0].length;
+      let structural = false;
       for (;;) {
         attr.lastIndex = j;
         const m = attr.exec(src);
@@ -86,6 +90,8 @@ export function parseTemplate(text: string): TplNode[] {
         j = attr.lastIndex;
         const name = (m[1] ?? '').toLowerCase();
         const value = m[2] ?? m[3] ?? m[4] ?? '';
+        if (name.startsWith('*')) structural = true;
+        if (name === '[innerhtml]') node.fixed = false;
         if (name === 'class') node.classes = value.split(/\s+/).filter((c) => c && !c.includes('{{'));
         else if (name === 'id') node.id = value;
         else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
@@ -96,11 +102,17 @@ export function parseTemplate(text: string): TplNode[] {
       const t = tail.exec(src);
       i = t ? tail.lastIndex : j + 1;
       nodes.push(node);
+      if (node.parent) {
+        node.parent.children.push(node);
+        if (isWrapper(node.tag) || structural) node.parent.fixed = false;
+      }
       if (!t?.[1] && !VOID.has(node.tag)) stack.push(node);
       continue;
     }
     const block = BLOCK.exec(rest);
     if (block) {
+      const holder = stack.at(-1);
+      if (holder) holder.fixed = false;
       let j = i + block[0].length;
       while (/\s/.test(src.charAt(j))) j++;
       i = src.charAt(j) === '(' ? afterParen(src, j) : j;
@@ -116,6 +128,21 @@ export function parseTemplate(text: string): TplNode[] {
 
 const squash = (s: string): string => s.replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const isWrapper = (tag: string): boolean => tag === 'ng-container' || tag === 'ng-template' || tag === 'ng-content';
+
+// Position rules out lines written the same way, but only where the page must
+// have the same children as the template. A match proves nothing: the real line
+// can sit beside an @if that happens to give the same count.
+function scoreSpot(node: TplNode, spot: Spot | undefined): number {
+  const parent = node.parent;
+  if (!spot || !parent?.fixed || parent.tag.includes('-') || parent.children.length !== spot.count) return 0;
+  return parent.children.indexOf(node) === spot.index ? 0 : -4;
+}
+
+// What a line can hold: children it could not have written count against it.
+function scoreChildren(node: TplNode, tags: string[] | undefined): number {
+  if (!tags?.length || node.tag.includes('-') || node.children.some((c) => isWrapper(c.tag) || c.tag === 'router-outlet')) return 0;
+  return tags.every((t) => node.children.some((c) => c.tag === t)) ? 0 : -3;
+}
 
 function scoreNode(node: TplNode, desc: ElementDesc): { score: number; missing: number } {
   let score = 1;
@@ -137,6 +164,7 @@ function scoreNode(node: TplNode, desc: ElementDesc): { score: number; missing: 
   const own = squash(node.text);
   // Bound text ({{ }}) says nothing; fixed text must agree.
   if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;
+  score += scoreSpot(node, desc.spot) + scoreChildren(node, desc.childTags);
   // Same parents, as far up as this template goes.
   let parent = node.parent;
   for (const dom of desc.ancestors ?? []) {
@@ -144,7 +172,7 @@ function scoreNode(node: TplNode, desc: ElementDesc): { score: number; missing: 
     if (!parent) break;
     if (parent.tag !== dom.tag) { score -= 2; break; }
     const hit = parent.classes.filter((c) => dom.classes.includes(c)).length;
-    score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit);
+    score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit) + scoreSpot(parent, dom.spot);
     parent = parent.parent;
   }
   return { score, missing };

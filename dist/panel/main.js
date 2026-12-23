@@ -441,10 +441,13 @@ function parseTemplate(text2) {
         attrs: [],
         text: "",
         dynamicText: false,
-        parent: stack.at(-1) ?? null
+        parent: stack.at(-1) ?? null,
+        children: [],
+        fixed: true
       };
       const attr = /\s*([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/y;
       let j = i + open[0].length;
+      let structural = false;
       for (; ; ) {
         attr.lastIndex = j;
         const m = attr.exec(src);
@@ -452,6 +455,8 @@ function parseTemplate(text2) {
         j = attr.lastIndex;
         const name = (m[1] ?? "").toLowerCase();
         const value = m[2] ?? m[3] ?? m[4] ?? "";
+        if (name.startsWith("*")) structural = true;
+        if (name === "[innerhtml]") node.fixed = false;
         if (name === "class") node.classes = value.split(/\s+/).filter((c2) => c2 && !c2.includes("{{"));
         else if (name === "id") node.id = value;
         else if (/^(\[class|\[ngclass\]|\[attr\.class\]|routerlinkactive)/.test(name)) node.boundClass = true;
@@ -462,11 +467,17 @@ function parseTemplate(text2) {
       const t = tail.exec(src);
       i = t ? tail.lastIndex : j + 1;
       nodes.push(node);
+      if (node.parent) {
+        node.parent.children.push(node);
+        if (isWrapper(node.tag) || structural) node.parent.fixed = false;
+      }
       if (!t?.[1] && !VOID.has(node.tag)) stack.push(node);
       continue;
     }
     const block = BLOCK.exec(rest);
     if (block) {
+      const holder = stack.at(-1);
+      if (holder) holder.fixed = false;
       let j = i + block[0].length;
       while (/\s/.test(src.charAt(j))) j++;
       i = src.charAt(j) === "(" ? afterParen(src, j) : j;
@@ -484,6 +495,15 @@ function parseTemplate(text2) {
 }
 var squash = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 var isWrapper = (tag) => tag === "ng-container" || tag === "ng-template" || tag === "ng-content";
+function scoreSpot(node, spot) {
+  const parent = node.parent;
+  if (!spot || !parent?.fixed || parent.tag.includes("-") || parent.children.length !== spot.count) return 0;
+  return parent.children.indexOf(node) === spot.index ? 0 : -4;
+}
+function scoreChildren(node, tags) {
+  if (!tags?.length || node.tag.includes("-") || node.children.some((c) => isWrapper(c.tag) || c.tag === "router-outlet")) return 0;
+  return tags.every((t) => node.children.some((c) => c.tag === t)) ? 0 : -3;
+}
 function scoreNode(node, desc) {
   let score = 1;
   let missing = 0;
@@ -507,6 +527,7 @@ function scoreNode(node, desc) {
   }
   const own = squash(node.text);
   if (!node.dynamicText && desc.text) score += own.includes(squash(desc.text)) ? 3 : -3;
+  score += scoreSpot(node, desc.spot) + scoreChildren(node, desc.childTags);
   let parent = node.parent;
   for (const dom of desc.ancestors ?? []) {
     while (parent && isWrapper(parent.tag)) parent = parent.parent;
@@ -516,7 +537,7 @@ function scoreNode(node, desc) {
       break;
     }
     const hit = parent.classes.filter((c) => dom.classes.includes(c)).length;
-    score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit);
+    score += 1 + Math.min(hit, 3) - 2 * (parent.classes.length - hit) + scoreSpot(parent, dom.spot);
     parent = parent.parent;
   }
   return { score, missing };
@@ -915,7 +936,7 @@ function initSplit(root, tree, divider) {
   };
   const saved = Number(localStorage.getItem(KEY));
   if (saved) set(saved);
-  new ResizeObserver(describe).observe(tree);
+  new ResizeObserver(describe).observe(root);
   divider.addEventListener("pointerdown", (e) => {
     divider.setPointerCapture(e.pointerId);
   });
@@ -1185,18 +1206,6 @@ function cssSelectorOf(sel) {
     return `${n.tag}${cls}`;
   }).join(" > ");
 }
-function panes(root) {
-  if ($maybe(".tree-pane", root)) return;
-  root.innerHTML = `
-    <section class="tree-pane" aria-label="Page elements">
-      <header class="dom-sum"></header>
-      <ol class="dom-list" role="tree" aria-label="Page elements"></ol>
-    </section>
-    <div class="divider" role="separator" tabindex="0" aria-label="Size of the element tree" aria-valuemin="20" aria-valuemax="80"></div>
-    <div class="code-pane"></div>`;
-  root.classList.add("split");
-  initSplit(root, $(".tree-pane", root), $(".divider", root));
-}
 var drawn = null;
 var drawnHidden = false;
 function shown() {
@@ -1205,14 +1214,14 @@ function shown() {
 function render(openIt = true) {
   const root = $("#inspect");
   const sel = S.selection;
+  $(".split", root).hidden = !sel;
+  $("#inspect-wait").hidden = !!sel;
   if (!sel) {
-    root.classList.remove("split");
-    root.innerHTML = waitingHtml();
+    $("#inspect-wait").innerHTML = waitingHtml();
     ensureRoot();
     emit("counts");
     return;
   }
-  panes(root);
   const warnN = warningsOf(sel.layout).length;
   const tabs = [["component", "Component"], ["layout", `Layout${warnN ? ` <span class="n warn">${warnN}</span>` : ""}`]];
   $(".dom-sum", root).innerHTML = headHtml(sel);
@@ -1245,6 +1254,7 @@ var setSelection = (sel, openIt = true) => {
 };
 function init2(startPick2) {
   const root = $("#inspect");
+  initSplit($(".split", root), $(".tree-pane", root), $(".divider", root));
   root.addEventListener("click", (e) => {
     const sub = closest(e, "[data-sub]")?.dataset.sub;
     if (isSubTab(sub)) {

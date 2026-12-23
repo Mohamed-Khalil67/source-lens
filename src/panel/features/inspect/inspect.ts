@@ -160,21 +160,6 @@ function cssSelectorOf(sel: Selection): string {
 }
 
 // ───────────── render ─────────────
-// The two panes stay in place and only their contents change, so the tree keeps
-// its scroll position and focus.
-function panes(root: HTMLElement): void {
-  if ($maybe('.tree-pane', root)) return;
-  root.innerHTML = `
-    <section class="tree-pane" aria-label="Page elements">
-      <header class="dom-sum"></header>
-      <ol class="dom-list" role="tree" aria-label="Page elements"></ol>
-    </section>
-    <div class="divider" role="separator" tabindex="0" aria-label="Size of the element tree" aria-valuemin="20" aria-valuemax="80"></div>
-    <div class="code-pane"></div>`;
-  root.classList.add('split');
-  initSplit(root, $('.tree-pane', root), $('.divider', root));
-}
-
 let drawn: Selection | null = null;
 let drawnHidden = false; // a hidden tab can't be scrolled to the row and line in question
 
@@ -183,8 +168,9 @@ export function shown(): void { if (S.selection && drawnHidden) render(); }
 export function render(openIt = true): void {
   const root = $('#inspect');
   const sel = S.selection;
-  if (!sel) { root.classList.remove('split'); root.innerHTML = waitingHtml(); ensureRoot(); emit('counts'); return; }
-  panes(root);
+  $('.split', root).hidden = !sel;
+  $('#inspect-wait').hidden = !!sel;
+  if (!sel) { $('#inspect-wait').innerHTML = waitingHtml(); ensureRoot(); emit('counts'); return; }
   const warnN = warningsOf(sel.layout).length;
   const tabs: [SubTab, string][] = [['component', 'Component'], ['layout', `Layout${warnN ? ` <span class="n warn">${warnN}</span>` : ''}`]];
   $('.dom-sum', root).innerHTML = headHtml(sel);
@@ -211,6 +197,7 @@ const setSelection = (sel: Selection | null | undefined, openIt = true): void =>
 
 export function init(startPick: () => void): void {
   const root = $('#inspect');
+  initSplit($('.split', root), $('.tree-pane', root), $('.divider', root));
   root.addEventListener('click', (e) => {
     const sub = closest(e, '[data-sub]')?.dataset.sub;
     if (isSubTab(sub)) { subTab = sub; render(); return; }

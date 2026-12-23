@@ -53,6 +53,18 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.page.waitForURL(/\/login/);
     });
 
+    test('a click on the very edge of an element opens that element, not its parent', async () => {
+      await t.open('/');
+      await t.page.addStyleTag({ content: '#search { position: fixed; top: 100px; left: 100px; z-index: 9; }' });
+      t.opened.length = 0;
+      await t.page.keyboard.down('Alt');
+      // Display scaling gives the pointer half pixels: Chrome counts this one as the button's.
+      await t.page.mouse.click(110, 99.5);
+      await t.page.keyboard.up('Alt');
+      await t.until('the IDE request', () => t.opened.length > 0);
+      assert.match(t.opened[0], new RegExp(`product-list\\.component\\.html&line=${lineOf(LIST_HTML, 'id="search"')}&`));
+    });
+
     test('Alt+click and Pick open a disabled button', async () => {
       await t.open('/');
       const box = await t.page.locator('#soon').boundingBox();
@@ -376,7 +388,7 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
         assert.ok(Math.abs((await box('.divider')).x - 550) < 12);
         for (let i = 0; i < 20; i++) await t.panel.locator('.divider').press('ArrowLeft');
         assert.ok((await box('.tree-pane')).width >= 190, 'never closes completely');
-        await t.panel.evaluate(() => { localStorage.removeItem('inspect:split'); document.querySelector('#inspect').style.removeProperty('--split'); });
+        await t.panel.evaluate(() => { localStorage.removeItem('inspect:split'); document.querySelector('.split').style.removeProperty('--split'); });
         await t.panel.setViewportSize(size);
         await t.page.bringToFront();
       });
@@ -561,8 +573,11 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.open('/');
       await t.page.evaluate(() => console.error('before the reload'));
       await t.until('the error', async () => (await textOf('#con-count')) === '1');
+      await t.panel.evaluate(() => { document.querySelector('.divider').kept = true; });
       await t.page.reload({ waitUntil: 'networkidle' });
       await t.until('the old error to go', async () => !(await textOf('#con-list')).includes('before the reload') && /Angular/.test(await textOf('#fw')));
+      // The panes are built once: rebuilding them on every reload leaked memory.
+      assert.equal(await t.panel.evaluate(() => document.querySelector('.divider').kept), true);
     });
 
     test('the settings offer every editor, and a link test only for JetBrains', async () => {
