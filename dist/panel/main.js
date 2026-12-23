@@ -2273,6 +2273,7 @@ function showProblems() {
 }
 
 // src/panel/main.ts
+$("#version").textContent = `v${chrome.runtime.getManifest().version}`;
 var RENDER_BADGE = {
   csr: { label: "CSR", title: "Rendered in the browser: every API call happens here and is captured." },
   ssr: { label: "SSR", title: "Server-side rendered: the first API calls happen on the server. Source Lens lists what the server put in the transfer cache." },

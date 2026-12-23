@@ -14,6 +14,9 @@ import * as errors from './features/console/errors';
 import * as inspect from './features/inspect/inspect';
 import * as network from './features/network/network';
 
+// So you can tell which copy Chrome loaded.
+$('#version').textContent = `v${chrome.runtime.getManifest().version}`;
+
 // ───────────── framework badge ─────────────
 // How the page was rendered decides what the Network tab can see at all.
 const RENDER_BADGE: Record<string, { label: string; title: string }> = {

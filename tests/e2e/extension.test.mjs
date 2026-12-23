@@ -473,6 +473,11 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.until('the old error to go', async () => !(await textOf('#con-list')).includes('before the reload') && /Angular/.test(await textOf('#fw')));
     });
 
+    test('the header says which version is loaded', async () => {
+      await t.open('/');
+      assert.match(await textOf('#version'), /^v\d+\.\d+\.\d+$/);
+    });
+
     test('neither the app nor the panel threw', () => { assert.deepEqual(t.errors, []); });
   });
 });
