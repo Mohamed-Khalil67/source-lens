@@ -10,6 +10,12 @@ chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: false })
   .catch((err: unknown) => console.error('Source Lens: setPanelBehavior failed', err));
 
+// Off by default, so a tab nobody clicked on has no panel: with the default on, Chrome shows it on
+// every tab in the window as soon as it is open on one. A click turns it on for its own tab (below).
+chrome.sidePanel
+  .setOptions({ enabled: false })
+  .catch((err: unknown) => console.error('Source Lens: could not turn the default panel off', err));
+
 chrome.action.onClicked.addListener((tab) => {
   if (tab.id == null) return;
   // Both calls in the click itself: open() only works in a user gesture. The path tells the panel which tab it is for.

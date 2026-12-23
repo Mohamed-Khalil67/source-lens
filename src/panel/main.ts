@@ -280,10 +280,16 @@ moveBtn.addEventListener('click', () => {
   const tabId = S.tabId;
   if (tabId == null) return;
   if (OWN_WINDOW === null) {
-    // Out: the window opens, then the docked panel goes.
-    void chrome.windows.create({ url: `panel/index.html?tabId=${tabId}`, type: 'popup', width: 1200, height: 800 })
-      .then(() => chrome.sidePanel.close(DOCKED_TAB !== null ? { tabId } : { windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }))
-      .catch(() => undefined); // nothing docked to close
+    // Out: the window opens in front, then the docked panel goes. Closing the docked panel gives the
+    // focus back to the browser window, which would put the new window behind it, so it is asked for again.
+    const width = Math.min(1200, screen.availWidth - 80);
+    const height = Math.min(800, screen.availHeight - 80);
+    void chrome.windows.create({ url: `panel/index.html?tabId=${tabId}`, type: 'popup', width, height, left: Math.round((screen.availWidth - width) / 2), top: Math.round((screen.availHeight - height) / 2), focused: true })
+      .then(async (win) => {
+        await chrome.sidePanel.close(DOCKED_TAB !== null ? { tabId } : { windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }).catch(() => undefined); // nothing docked to close
+        if (win?.id != null) await chrome.windows.update(win.id, { focused: true, drawAttention: true });
+      })
+      .catch(() => undefined);
     return;
   }
   // Back in: all in the click, since open() needs a user gesture. The window closes once the panel is there.

@@ -2567,7 +2567,12 @@ moveBtn.addEventListener("click", () => {
   const tabId = S.tabId;
   if (tabId == null) return;
   if (OWN_WINDOW === null) {
-    void chrome.windows.create({ url: `panel/index.html?tabId=${tabId}`, type: "popup", width: 1200, height: 800 }).then(() => chrome.sidePanel.close(DOCKED_TAB !== null ? { tabId } : { windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT })).catch(() => void 0);
+    const width = Math.min(1200, screen.availWidth - 80);
+    const height = Math.min(800, screen.availHeight - 80);
+    void chrome.windows.create({ url: `panel/index.html?tabId=${tabId}`, type: "popup", width, height, left: Math.round((screen.availWidth - width) / 2), top: Math.round((screen.availHeight - height) / 2), focused: true }).then(async (win) => {
+      await chrome.sidePanel.close(DOCKED_TAB !== null ? { tabId } : { windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }).catch(() => void 0);
+      if (win?.id != null) await chrome.windows.update(win.id, { focused: true, drawAttention: true });
+    }).catch(() => void 0);
     return;
   }
   void chrome.sidePanel.setOptions({ tabId, path: `panel/index.html?tab=${tabId}`, enabled: true });

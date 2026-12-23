@@ -1,6 +1,6 @@
 # Handoff
 
-Where the work stands, for a new session. State as of version 0.11.1. Update or
+Where the work stands, for a new session. State as of version 0.11.2. Update or
 delete this file as things change.
 
 ## Start here
@@ -46,6 +46,8 @@ ticked). It has never been confirmed working on their machine.
   API address setting removed; more editors; whole files shown in Inspect.
 - 0.9.0: Inspect like F12: full-height element tree beside the code, draggable
   divider, panel in its own window, a component's own template.
+- 0.11.2 also: the pop-out window opens focused and centered (`focused: true`, then `windows.update({ focused, drawAttention })` after the docked panel closes, since closing it hands focus back to the browser window). Chrome has no always-on-top for normal windows; on Windows a window can still go behind when the user clicks the browser. Checked: popup `focused: true`, browser window `false`.
+- 0.11.2: the default side panel is switched off at start (`setOptions({ enabled: false })`). Found with the real side panel in Chromium over the debugging port: with the default on, Chrome showed the default panel on every other tab as soon as one was open, so 0.11.0/0.11.1 did not give one panel per tab. Now verified there: open on tab A makes one `?tab=A` panel, tab B has none and A's comes back, pop-out closes the docked panel and opens `?tabId=A`, dock-back does the reverse. Method: Playwright Chromium with `--remote-debugging-port`, `/json/list` for the panel targets, clicks by `Runtime.evaluate` with `userGesture: true`.
 - 0.11.1: one panel in two forms. The button next to Settings (same place in both) pops the docked panel out into a window and closes the docked one (`sidePanel.close`), or, in the window, docks it back (`setOptions` + `open` in the click, then the window closes). Like 0.11.0 this needs a real Chrome to confirm; the tests check the labels and the `?tab=` / `?tabId=` binding.
 - 0.11.0: the side panel belongs to one tab. The toolbar click (and the shortcut) call `setOptions({tabId, path: panel/index.html?tab=<id>})` then `sidePanel.open({tabId})` in `background/index.ts`; `openPanelOnActionClick` is switched off (it persists, so it is set false explicitly). The panel with `?tab=` has no "follow" choice and stays on its tab until another is picked from the list. NOT verified in a real Chrome: automation cannot click the toolbar icon, only the `?tab=` page behavior is tested. Check by hand: open on tab A, switch to B (panel gone), back to A (panel back).
 - 0.10.1: a panel in a window of its own stays when its tab closes (or the docked panel does) and joins the tab that comes back on the same origin (dev server restarted, page reopened), with no click.
