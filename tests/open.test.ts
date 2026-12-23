@@ -62,7 +62,7 @@ test('the IDE is asked with the query form, which keeps a leading slash', () => 
 test('a 429 from the IDE is reported as busy, not as a missing IDE', async (t) => {
   const real = globalThis.fetch;
   t.after(() => { globalThis.fetch = real; });
-  for (const [status, answer] of [[200, 'ok'], [429, 'busy'], [404, 'none']] as const) {
+  for (const [status, answer] of [[200, 'ok'], [429, 'busy'], [404, 404]] as const) {
     globalThis.fetch = async () => new Response('', { status });
     assert.equal(await askIdeToOpen(63342, 'a.ts', 1, 1), answer);
   }
