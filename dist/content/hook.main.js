@@ -473,20 +473,33 @@
       };
     }
     const indirectEval = eval;
+    function keepNames(code, inFunction) {
+      const declaration = inFunction ? /^(?:let|const)[ \t]+(?=[\w$]+[ \t]*=)/gm : /^(?:let|const)(?=[ \t]+[\w$[{])/gm;
+      return code.replace(declaration, (word, at) => {
+        try {
+          new Function(code.slice(0, at));
+        } catch {
+          return word;
+        }
+        return inFunction ? "" : "var";
+      });
+    }
     async function runEval(id, code) {
       try {
         let result;
         if (/\bawait\b/.test(code)) {
+          const body = keepNames(code, true);
           try {
+            if (body !== code) throw new SyntaxError();
             result = indirectEval(`(async () => (${code}
 ))()`);
           } catch (e) {
             if (!(e instanceof SyntaxError)) throw e;
-            result = indirectEval(`(async () => {${code}
+            result = indirectEval(`(async () => {${body}
 })()`);
           }
         } else {
-          result = indirectEval(code);
+          result = indirectEval(keepNames(code, false));
         }
         if (result instanceof Promise) result = await result;
         emit({ type: "eval:done", payload: { id, ok: true, value: serialize(result, 0) } });

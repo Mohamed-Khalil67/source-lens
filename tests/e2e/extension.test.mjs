@@ -313,6 +313,16 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       assert.equal(await box.inputValue(), 'nope.x');
       await click('#con-clear');
       await t.until('an empty console', async () => (await rows()).length === 0);
+      for (const code of ['let kept = 2', 'kept + 1', 'const later = await Promise.resolve(5)', 'later', '{ let hidden = 1 }', 'typeof hidden']) await run(code);
+      await t.until('six results', async () => (await rows()).filter((r) => r.startsWith('< ')).length === 6 && !(await rows()).includes('< Running…'));
+      assert.deepEqual((await rows()).filter((r) => r.startsWith('< ')), ['< undefined', '< 3', '< undefined', '< 5', '< undefined', '< "undefined"']);
+      await run('console.log("printed first")');
+      await t.until('the result under what was printed', () => t.panel.evaluate(() => {
+        const all = [...document.querySelectorAll('#con-list .con-row .con-msg')].map((m) => (m.querySelector('.con-text') ?? m).textContent.trim());
+        return all.at(-2) === 'printed first' && all.at(-1) === 'undefined';
+      }));
+      await click('#con-clear');
+      await t.until('an empty console', async () => (await rows()).length === 0);
     });
 
     test('a warning points at the app line that logged it, not at a wrapper', async () => {

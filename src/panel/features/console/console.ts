@@ -181,6 +181,9 @@ async function run(code: string): Promise<void> {
   promptRow('in', `<pre class="con-code">${esc(code)}</pre>`);
   const pending = promptRow('out', '<span class="v-null">Running…</span>');
   const res = await send({ type: 'eval', code });
+  // What the code printed arrived meanwhile: the result goes under it.
+  last = null;
+  list().append(pending);
   const msg = $('.con-msg', pending);
   if (res == null) {
     pending.classList.add('l-error');

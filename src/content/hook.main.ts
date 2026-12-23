@@ -498,14 +498,27 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   // Run code typed in the Console tab, in the page's global scope. Code that
   // uses `await` runs inside an async function. `$0` is the picked element.
   const indirectEval = eval;
+  // `let` and `const` would vanish with their own eval; the browser's console
+  // keeps them. A top-level one (what's before it parses on its own) is made
+  // global. With `await` the code runs in a function, so only the name is kept.
+  function keepNames(code: string, inFunction: boolean): string {
+    const declaration = inFunction ? /^(?:let|const)[ \t]+(?=[\w$]+[ \t]*=)/gm : /^(?:let|const)(?=[ \t]+[\w$[{])/gm;
+    return code.replace(declaration, (word: string, at: number) => {
+      try { new Function(code.slice(0, at)); } catch { return word; }
+      return inFunction ? '' : 'var';
+    });
+  }
   async function runEval(id: number, code: string): Promise<void> {
     try {
       let result: unknown;
       if (/\bawait\b/.test(code)) {
-        try { result = indirectEval(`(async () => (${code}\n))()`); }
-        catch (e) { if (!(e instanceof SyntaxError)) throw e; result = indirectEval(`(async () => {${code}\n})()`); }
+        const body = keepNames(code, true);
+        try {
+          if (body !== code) throw new SyntaxError(); // a declaration has no value
+          result = indirectEval(`(async () => (${code}\n))()`);
+        } catch (e) { if (!(e instanceof SyntaxError)) throw e; result = indirectEval(`(async () => {${body}\n})()`); }
       } else {
-        result = indirectEval(code);
+        result = indirectEval(keepNames(code, false));
       }
       if (result instanceof Promise) result = await result;
       emit({ type: 'eval:done', payload: { id, ok: true, value: serialize(result, 0) } });
