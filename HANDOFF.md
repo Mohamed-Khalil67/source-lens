@@ -1,6 +1,6 @@
 # Handoff
 
-Where the work stands, for a new session. State as of version 0.9.1. Update or
+Where the work stands, for a new session. State as of version 0.10.0. Update or
 delete this file as things change.
 
 ## Start here
@@ -46,6 +46,8 @@ ticked). It has never been confirmed working on their machine.
   API address setting removed; more editors; whole files shown in Inspect.
 - 0.9.0: Inspect like F12: full-height element tree beside the code, draggable
   divider, panel in its own window, a component's own template.
+- 0.10.0 also: a note in the health strip when Angular Source Jump (global `__ngSourceJump`) is on the page. Found on the owner's Chrome, profile 1: Source Lens `dist` and `angular-source-jump` 2.1.0 are both loaded unpacked and enabled; both stop Alt+click in the capture phase, so with both on, Source Lens gets no Alt+click in either load order (measured with `check:live --also-load`). The Pick button then a plain click still works. Chrome 159, Source Lens enabled with its localhost permissions granted, so the earlier guess "wrong folder / old Chrome / shared `__feLensHooked` guard" is refuted for this machine.
+- 0.10.0: a tab list under the title (docked: follow the active tab or pick any page of any window; own window: pick the tab, none is followed). A chosen tab that closes sends a docked panel back to following, and an own-window panel to "Choose a tab". Pure part in `src/shared/tablist.ts`.
 - 0.9.1: the right line for look-alike elements (position and contents only
   rule lines out, never make one certain); Alt+click on an element's edge; a
   leak on page reload; accessibility fixes.

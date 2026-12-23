@@ -507,6 +507,58 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.page.bringToFront();
     });
 
+    test('a list says which tab the panel is connected to, and moves it to another', async () => {
+      await t.open('/');
+      const ctx = t.panel.context();
+      // The panel in a window of its own is on one tab and can only be moved to another.
+      assert.equal(await t.panel.locator('#tab-pick option[value="follow"]').count(), 0);
+      assert.match(await t.panel.evaluate(() => document.querySelector('#tab-pick').selectedOptions[0].textContent), /localhost/);
+      // A panel as Chrome docks it follows the front tab, and says which one that is.
+      const docked = await ctx.newPage();
+      await docked.goto(t.panel.url().split('?')[0]);
+      await t.page.bringToFront();
+      await docked.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
+      const shown = () => docked.evaluate(() => document.querySelector('#tab-pick').selectedOptions[0].textContent);
+      await t.until('the front tab named', async () => /^Follow the active tab \(.*localhost/.test(await shown()));
+      // A second tab appears in the list with its own title.
+      const second = await ctx.newPage();
+      await second.goto(new URL('/login', t.page.url()).href, { waitUntil: 'networkidle' });
+      await second.evaluate(() => { document.title = 'Second tab'; });
+      const labels = () => docked.evaluate(() => [...document.querySelectorAll('#tab-pick optgroup option')].map((o) => o.textContent));
+      await t.until('both tabs listed', async () => (await labels()).some((l) => l.startsWith('Second tab')));
+      // Choosing it connects the panel to it, even while the first tab is in front.
+      await t.page.bringToFront();
+      await docked.selectOption('#tab-pick', { label: (await labels()).find((l) => l.startsWith('Second tab')) });
+      await t.until('the second tab chosen', async () => (await shown()).startsWith('Second tab'));
+      await docked.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
+      await second.locator('input').first().click({ modifiers: ['Alt'] });
+      await t.until('the pick shown in the panel', () => docked.evaluate(() => !document.querySelector('#panel-inspect').hidden));
+      // Closing the chosen tab sends a docked panel back to following the front one.
+      await second.close();
+      await t.until('following again', async () => /^Follow the active tab/.test(await shown()));
+      await docked.close();
+      await t.page.bringToFront();
+    });
+
+    test('says so when another extension also takes Alt+click', async () => {
+      await t.open('/');
+      assert.equal(await t.panel.locator('[data-rival]').count(), 0, 'nothing to say on a page of its own');
+      // Angular Source Jump leaves this global on the page and stops the clicks Source Lens needs.
+      const ctx = t.panel.context();
+      const other = await ctx.newPage();
+      await other.addInitScript(() => { window.__ngSourceJump = {}; });
+      await other.goto(t.page.url(), { waitUntil: 'networkidle' });
+      await other.bringToFront();
+      const docked = await ctx.newPage();
+      await docked.goto(t.panel.url().split('?')[0]);
+      await other.bringToFront();
+      await docked.locator('[data-rival]').waitFor({ state: 'attached' });
+      assert.match(await docked.locator('[data-rival]').innerText(), /Angular Source Jump.*Alt\+click/);
+      await docked.close();
+      await other.close();
+      await t.page.bringToFront();
+    });
+
     test('file links in the panel open their file and line', async () => {
       await t.open('/', { loggedIn: true });
       await add().click();

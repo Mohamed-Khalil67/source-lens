@@ -44,6 +44,10 @@ on the loading side. In order of cost:
 | c | Chrome older than 125 | `chrome://version` | Chrome refuses with a version message; update Chrome |
 | d | The Chrome that was driven is not on this PC | The last session's two connected browsers served another machine's app on `localhost:4200` | Load it by hand in this PC's Chrome |
 
+**Evidence, 2026-12-23 (read from this PC's Chrome profiles, nothing else touched):**
+Chrome is 159. In profile 1, Source Lens (`C:\Workspace\source-lens\dist`) is loaded unpacked, enabled, with its localhost permissions granted, and was reloaded today: a, c and d are refuted here. Angular Lens is not installed in any profile (b as written is refuted). A different extension is: **Angular Source Jump 2.1.0** (`C:\Workspace\chrome-extensions\angular-source-jump`), enabled in the same profile, content scripts on the same localhost pages in the page world, and it stops Alt+click in the capture phase. Measured with `check:live --also-load`: with both loaded, in either order, Source Lens receives no Alt+click (0 of 2 picks reached the editor; alone: 5 of 5). Pick then a plain click still works. Result: the extension is loaded, but one extension hides Alt+click from the other. 0.10.0 shows a note in the panel when it sees `__ngSourceJump`.
+Still open: the owner turns one of the two off and confirms; any other extension that takes Alt+click is not known to us.
+
 **Needed from the owner, once:** the exact text Chrome shows (an error on the
 card, or nothing happening), the Chrome version, and whether "Angular Lens" is
 in the list.

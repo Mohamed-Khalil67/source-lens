@@ -624,6 +624,8 @@
       return { chain: out, listeners, directives };
     }
     let cachedFw = null;
+    const RIVALS = [["__ngSourceJump", "Angular Source Jump"]];
+    const rivals = () => RIVALS.filter(([global]) => global in window).map(([, name]) => name);
     const framework = () => {
       if (!cachedFw?.name || !cachedFw.dev) {
         try {
@@ -632,7 +634,8 @@
           cachedFw = { name: null };
         }
       }
-      return { ...cachedFw, ...ssrInfo() };
+      const rival = rivals();
+      return { ...cachedFw, ...ssrInfo(), ...rival.length ? { rivals: rival } : {} };
     };
     function label(el) {
       try {

@@ -1,6 +1,6 @@
 {
   "name": "source-lens",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": true,
   "description": "Chrome side-panel extension for debugging Angular apps.",
   "type": "module",
@@ -9,12 +9,16 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node scripts/test.mjs",
-    "test:e2e": "node scripts/build.mjs && node --test --test-reporter=spec tests/e2e/extension.test.mjs"
+    "test:e2e": "node scripts/build.mjs && node --test --test-reporter=spec tests/e2e/extension.test.mjs",
+    "check:live": "node scripts/check-live.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.7",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "playwright": "1.63.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

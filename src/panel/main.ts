@@ -3,6 +3,7 @@
 import { EDITORS, IDE_BUSY, isEditor } from '../shared/ide';
 import { PANEL_PORT, type RuntimeEvent } from '../shared/messages';
 import { clearSourceCache } from '../shared/sourcemap';
+import { FOLLOW, groupTabs, tabLabel, type TabInfo } from '../shared/tablist';
 import { emit, on, type TabName } from './core/bus';
 import { $, closest, esc, input } from './core/dom';
 import { openViaIde } from './core/editor';
@@ -35,6 +36,7 @@ function renderFramework(): void {
   const r = RENDER_BADGE[fw.render ?? 'csr'];
   if (r) parts.push(`<span class="badge" title="${esc(r.title)}">${esc(r.label)}${fw.hydrated ? ' · hydrated' : ''}</span>`);
   el.innerHTML = parts.join('');
+  renderCounts();
   emit('framework');
 }
 
@@ -53,6 +55,8 @@ function renderCounts(): void {
   if (errN) strip.push(`<button type="button" class="health bad" data-go="errors">${errN} error${errN > 1 ? 's' : ''}</button>`);
   if (failN) strip.push(`<button type="button" class="health bad" data-go="failed">${failN} failed API call${failN > 1 ? 's' : ''}</button>`);
   if (layoutN) strip.push(`<button type="button" class="health warn" data-go="layout">${layoutN} layout issue${layoutN > 1 ? 's' : ''}</button>`);
+  const rivals = S.framework?.rivals ?? [];
+  if (rivals.length) strip.push(`<p class="health warn note" role="note" data-rival>${esc(rivals.join(', '))} is also on this page. Both take Alt+click, so one hides the click from the other. Turn one off in chrome://extensions.</p>`);
   $('#health').innerHTML = strip.join('');
   $('#health').hidden = !strip.length;
 }
@@ -251,25 +255,73 @@ function openPort(tabId: number): void {
   port.onDisconnect.addListener(() => { port = null; });
 }
 
-// `index.html?tabId=123` pins the panel to one tab (debugging/testing).
-const PINNED_TAB = Number(new URLSearchParams(location.search).get('tabId')) || null;
+// `index.html?tabId=123` opens the panel on one tab, as the own-window button does.
+const OWN_WINDOW = Number(new URLSearchParams(location.search).get('tabId')) || null;
+// null: follow the active tab of this window. A number: stay on that tab, whichever window it is in.
+let pinned: number | null = OWN_WINDOW;
 
 // The panel in a window of its own, for room like a detached F12.
-$('#own-window').hidden = PINNED_TAB !== null;
+$('#own-window').hidden = OWN_WINDOW !== null;
 $('#own-window').addEventListener('click', () => {
   if (S.tabId != null) void chrome.windows.create({ url: `panel/index.html?tabId=${S.tabId}`, type: 'popup', width: 1200, height: 800 });
 });
-chrome.tabs.onRemoved.addListener((tabId) => { if (tabId === PINNED_TAB) window.close(); });
+
+// ───────────── the tab list ─────────────
+// Which tab this panel is connected to, and a way to move it to another one.
+const picker = $<HTMLSelectElement>('#tab-pick');
+const isPage = (t: chrome.tabs.Tab): t is chrome.tabs.Tab & { id: number } => t.id != null && /^https?:/.test(t.url ?? '');
+let renderTimer = 0;
+function scheduleTabList(): void {
+  clearTimeout(renderTimer);
+  renderTimer = window.setTimeout(() => { void renderTabList(); }, 120);
+}
+async function renderTabList(): Promise<void> {
+  // Only pages Source Lens may run on (localhost by default, others once turned on), and the one it is on.
+  const pages = (await chrome.tabs.query({})).filter(isPage);
+  const allowed = new Map<string | null, boolean>();
+  for (const o of new Set(pages.map((t) => siteOrigin(t.url ?? '')))) allowed.set(o, o === null ? false : await chrome.permissions.contains({ origins: [o] }));
+  const tabs: TabInfo[] = (await chrome.tabs.query({})).filter((t) => t.id === S.tabId || (isPage(t) && allowed.get(siteOrigin(t.url ?? '')) === true))
+    .map((t) => ({ id: t.id ?? -1, windowId: t.windowId, title: t.title ?? '', url: t.url ?? '' }));
+  const mine = tabs.find((t) => t.id === S.tabId);
+  const options: string[] = [];
+  // A docked panel can follow the front tab; one in a window of its own has no front tab of its own to follow.
+  if (OWN_WINDOW === null) options.push(`<option value="${FOLLOW}">${esc(mine ? `Follow the active tab (${tabLabel(mine)})` : 'Follow the active tab')}</option>`);
+  else if (pinned === null) options.push('<option value="" disabled>Choose a tab…</option>');
+  for (const g of groupTabs(tabs, S.windowId)) {
+    options.push(`<optgroup label="${esc(g.name)}">${g.tabs.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join('')}</optgroup>`);
+  }
+  picker.innerHTML = options.join('');
+  picker.value = pinned === null ? (OWN_WINDOW === null ? FOLLOW : '') : String(pinned);
+  picker.title = picker.selectedOptions[0]?.textContent ?? '';
+}
+picker.addEventListener('change', () => {
+  pinned = picker.value === FOLLOW ? null : Number(picker.value);
+  void connect();
+});
+chrome.tabs.onCreated.addListener(scheduleTabList);
+chrome.tabs.onMoved.addListener(scheduleTabList);
+chrome.tabs.onAttached.addListener(scheduleTabList);
+chrome.windows.onRemoved.addListener(scheduleTabList);
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === pinned) {
+    pinned = null;
+    // Docked: back to following the front tab. In a window of its own there is none: wait for a choice.
+    if (OWN_WINDOW === null) void connect();
+    else { S.tabId = null; S.tabUrl = ''; resetView(); renderFramework(); inspect.render(); void showOffline(); }
+  }
+  scheduleTabList();
+});
 
 async function connect(): Promise<void> {
   resetView();
-  const tab = PINNED_TAB
-    ? await chrome.tabs.get(PINNED_TAB).catch(() => null)
+  const tab = pinned !== null
+    ? await chrome.tabs.get(pinned).catch(() => null)
     : (await chrome.tabs.query({ active: true, windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }))[0];
-  if (tab?.id == null) return;
+  if (tab?.id == null) { S.tabId = null; void renderTabList(); return; }
   S.tabId = tab.id;
   S.tabUrl = tab.url ?? '';
   applySiteRoot();
+  void renderTabList();
   const snap = await send({ type: 'snapshot' });
   if (!snap) { renderFramework(); inspect.render(); void showOffline(); return; }
   $('#offline').hidden = true;
@@ -302,9 +354,10 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
 });
 
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
-  if (!PINNED_TAB && windowId === S.windowId && tabId !== S.tabId) void connect();
+  if (pinned === null && windowId === S.windowId && tabId !== S.tabId) void connect();
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.title || info.url) scheduleTabList();
   if (tabId !== S.tabId) return;
   if (info.url) S.tabUrl = info.url;
   if (info.status === 'complete') void connect();

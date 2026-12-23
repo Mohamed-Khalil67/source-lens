@@ -57,6 +57,13 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .brand { margin: 0; font-size: inherit; display: flex; align-items: center; gap: 6px; font-weight: 650; letter-spacing: -.01em; }
 .version { font-weight: 400; font-size: 11px; color: var(--ink-3); }
 .fw { flex: 1; min-width: 0; display: flex; gap: 4px; flex-wrap: wrap; }
+.topbar { flex-wrap: wrap; }
+/* The tab this panel is connected to: a row of its own, so a long title never pushes the buttons out. */
+.tab-pick {
+  order: 2; flex: 1 1 100%; min-inline-size: 0; max-inline-size: 100%; font: 12px var(--sans);
+  padding: 4px 6px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-s);
+  text-overflow: ellipsis;
+}
 
 .health-strip {
   display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 10px;
@@ -66,6 +73,8 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
   font: 600 12px var(--sans); padding: 2px 9px; border-radius: 999px; cursor: pointer;
   border: 1px solid transparent;
 }
+.health.note { margin: 0; border-radius: 8px; padding-block: 4px; white-space: normal; cursor: default; }
+.health.note:hover { filter: none; text-decoration: none; }
 .health.bad { background: var(--bad-soft); color: var(--bad); border-color: color-mix(in oklab, var(--bad) 30%, transparent); }
 .health.warn { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in oklab, var(--warn) 30%, transparent); }
 .health:hover { filter: brightness(1.05); text-decoration: underline; }

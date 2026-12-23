@@ -84,6 +84,8 @@ export interface FrameworkInfo {
   // API responses the server put in the transfer cache, replayed by HttpClient
   // without the browser making a request.
   transferHttp?: number;
+  // Other extensions found on the page that also take Alt+click (names we know).
+  rivals?: string[];
 }
 export interface ComponentInfo {
   framework: string;

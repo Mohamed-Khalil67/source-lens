@@ -646,11 +646,17 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
   // known once the HTML has been read, so it is merged in fresh every time.
   // A server-rendered page shows Angular's version before Angular has started,
   // so "not a dev build" is checked again until it is.
+  // Extensions that also take Alt+click on the page. Each stops the click from
+  // reaching the next one, so with two of them on a page only one works.
+  const RIVALS: ReadonlyArray<readonly [string, string]> = [['__ngSourceJump', 'Angular Source Jump']];
+  const rivals = (): string[] => RIVALS.filter(([global]) => global in window).map(([, name]) => name);
+
   const framework = (): FrameworkInfo => {
     if (!cachedFw?.name || !cachedFw.dev) {
       try { cachedFw = detect(); } catch { cachedFw = { name: null }; }
     }
-    return { ...cachedFw, ...ssrInfo() };
+    const rival = rivals();
+    return { ...cachedFw, ...ssrInfo(), ...(rival.length ? { rivals: rival } : {}) };
   };
 
   // The label of one element. Asked for every tree row, so no component state is read.

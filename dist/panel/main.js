@@ -195,6 +195,34 @@ async function mapStack(stack, limit = 80) {
 }
 var isAppFrame = (f) => !f.lib && f.orig !== null;
 
+// src/shared/tablist.ts
+var FOLLOW = "follow";
+var MAX_TITLE = 40;
+function tabLabel(t) {
+  let host = "";
+  try {
+    host = new URL(t.url).host;
+  } catch {
+  }
+  const title = t.title.trim() || host || "Untitled";
+  const short = title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 1)}\u2026` : title;
+  return host && !short.includes(host) ? `${short} \u2014 ${host}` : short;
+}
+function groupTabs(tabs, ownWindowId) {
+  const byWindow = /* @__PURE__ */ new Map();
+  for (const t of tabs) {
+    const list2 = byWindow.get(t.windowId) ?? [];
+    list2.push({ id: t.id, label: tabLabel(t) });
+    byWindow.set(t.windowId, list2);
+  }
+  const own = ownWindowId !== null && byWindow.has(ownWindowId) ? ownWindowId : null;
+  const others = [...byWindow.keys()].filter((id) => id !== own);
+  const groups = [];
+  if (own !== null) groups.push({ windowId: own, name: "This window", tabs: byWindow.get(own) ?? [] });
+  others.forEach((id, i) => groups.push({ windowId: id, name: `Window ${i + 1}`, tabs: byWindow.get(id) ?? [] }));
+  return groups;
+}
+
 // src/panel/core/bus.ts
 var listeners = /* @__PURE__ */ new Map();
 function on(name, fn) {
@@ -2291,6 +2319,7 @@ function renderFramework() {
   const r = RENDER_BADGE[fw.render ?? "csr"];
   if (r) parts.push(`<span class="badge" title="${esc(r.title)}">${esc(r.label)}${fw.hydrated ? " \xB7 hydrated" : ""}</span>`);
   el.innerHTML = parts.join("");
+  renderCounts();
   emit("framework");
 }
 function renderCounts() {
@@ -2307,6 +2336,8 @@ function renderCounts() {
   if (errN) strip.push(`<button type="button" class="health bad" data-go="errors">${errN} error${errN > 1 ? "s" : ""}</button>`);
   if (failN) strip.push(`<button type="button" class="health bad" data-go="failed">${failN} failed API call${failN > 1 ? "s" : ""}</button>`);
   if (layoutN) strip.push(`<button type="button" class="health warn" data-go="layout">${layoutN} layout issue${layoutN > 1 ? "s" : ""}</button>`);
+  const rivals = S.framework?.rivals ?? [];
+  if (rivals.length) strip.push(`<p class="health warn note" role="note" data-rival>${esc(rivals.join(", "))} is also on this page. Both take Alt+click, so one hides the click from the other. Turn one off in chrome://extensions.</p>`);
   $("#health").innerHTML = strip.join("");
   $("#health").hidden = !strip.length;
 }
@@ -2519,21 +2550,72 @@ function openPort(tabId) {
     port = null;
   });
 }
-var PINNED_TAB = Number(new URLSearchParams(location.search).get("tabId")) || null;
-$("#own-window").hidden = PINNED_TAB !== null;
+var OWN_WINDOW = Number(new URLSearchParams(location.search).get("tabId")) || null;
+var pinned = OWN_WINDOW;
+$("#own-window").hidden = OWN_WINDOW !== null;
 $("#own-window").addEventListener("click", () => {
   if (S.tabId != null) void chrome.windows.create({ url: `panel/index.html?tabId=${S.tabId}`, type: "popup", width: 1200, height: 800 });
 });
+var picker = $("#tab-pick");
+var isPage = (t) => t.id != null && /^https?:/.test(t.url ?? "");
+var renderTimer = 0;
+function scheduleTabList() {
+  clearTimeout(renderTimer);
+  renderTimer = window.setTimeout(() => {
+    void renderTabList();
+  }, 120);
+}
+async function renderTabList() {
+  const pages = (await chrome.tabs.query({})).filter(isPage);
+  const allowed = /* @__PURE__ */ new Map();
+  for (const o of new Set(pages.map((t) => siteOrigin(t.url ?? "")))) allowed.set(o, o === null ? false : await chrome.permissions.contains({ origins: [o] }));
+  const tabs = (await chrome.tabs.query({})).filter((t) => t.id === S.tabId || isPage(t) && allowed.get(siteOrigin(t.url ?? "")) === true).map((t) => ({ id: t.id ?? -1, windowId: t.windowId, title: t.title ?? "", url: t.url ?? "" }));
+  const mine = tabs.find((t) => t.id === S.tabId);
+  const options = [];
+  if (OWN_WINDOW === null) options.push(`<option value="${FOLLOW}">${esc(mine ? `Follow the active tab (${tabLabel(mine)})` : "Follow the active tab")}</option>`);
+  else if (pinned === null) options.push('<option value="" disabled>Choose a tab\u2026</option>');
+  for (const g of groupTabs(tabs, S.windowId)) {
+    options.push(`<optgroup label="${esc(g.name)}">${g.tabs.map((t) => `<option value="${t.id}">${esc(t.label)}</option>`).join("")}</optgroup>`);
+  }
+  picker.innerHTML = options.join("");
+  picker.value = pinned === null ? OWN_WINDOW === null ? FOLLOW : "" : String(pinned);
+  picker.title = picker.selectedOptions[0]?.textContent ?? "";
+}
+picker.addEventListener("change", () => {
+  pinned = picker.value === FOLLOW ? null : Number(picker.value);
+  void connect();
+});
+chrome.tabs.onCreated.addListener(scheduleTabList);
+chrome.tabs.onMoved.addListener(scheduleTabList);
+chrome.tabs.onAttached.addListener(scheduleTabList);
+chrome.windows.onRemoved.addListener(scheduleTabList);
 chrome.tabs.onRemoved.addListener((tabId) => {
-  if (tabId === PINNED_TAB) window.close();
+  if (tabId === pinned) {
+    pinned = null;
+    if (OWN_WINDOW === null) void connect();
+    else {
+      S.tabId = null;
+      S.tabUrl = "";
+      resetView();
+      renderFramework();
+      render();
+      void showOffline();
+    }
+  }
+  scheduleTabList();
 });
 async function connect() {
   resetView();
-  const tab = PINNED_TAB ? await chrome.tabs.get(PINNED_TAB).catch(() => null) : (await chrome.tabs.query({ active: true, windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }))[0];
-  if (tab?.id == null) return;
+  const tab = pinned !== null ? await chrome.tabs.get(pinned).catch(() => null) : (await chrome.tabs.query({ active: true, windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }))[0];
+  if (tab?.id == null) {
+    S.tabId = null;
+    void renderTabList();
+    return;
+  }
   S.tabId = tab.id;
   S.tabUrl = tab.url ?? "";
   applySiteRoot();
+  void renderTabList();
   const snap = await send({ type: "snapshot" });
   if (!snap) {
     renderFramework();
@@ -2600,9 +2682,10 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   }
 });
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
-  if (!PINNED_TAB && windowId === S.windowId && tabId !== S.tabId) void connect();
+  if (pinned === null && windowId === S.windowId && tabId !== S.tabId) void connect();
 });
 chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.title || info.url) scheduleTabList();
   if (tabId !== S.tabId) return;
   if (info.url) S.tabUrl = info.url;
   if (info.status === "complete") void connect();
