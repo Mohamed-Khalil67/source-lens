@@ -44,24 +44,6 @@
       Error.stackTraceLimit = limit;
       return stack;
     };
-    let lastUrl = location.href;
-    const noteUrl = () => {
-      if (location.href === lastUrl) return;
-      lastUrl = location.href;
-      emit({ type: "nav", payload: { id: nextId(), time: now(), url: lastUrl } });
-    };
-    for (const name of ["pushState", "replaceState"]) {
-      const original = History.prototype[name];
-      History.prototype[name] = function(...args) {
-        original.apply(this, args);
-        try {
-          noteUrl();
-        } catch {
-        }
-      };
-    }
-    addEventListener("popstate", noteUrl);
-    addEventListener("hashchange", noteUrl);
     const signalSym = (v) => Object.getOwnPropertySymbols(v).find((s) => s.description === "SIGNAL");
     function serialize(value, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
       try {

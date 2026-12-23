@@ -43,14 +43,14 @@ const highlight = (file: string, line: string): string => (/\.html?$/i.test(file
 
 // ───────────── snippet rendering ─────────────
 export type Tone = 'focus' | 'error' | 'warn';
-export interface SnippetOptions { before?: number; after?: number; tone?: Tone; label?: string }
+export interface SnippetOptions { before?: number; after?: number; tone?: Tone; label?: string; whole?: boolean }
 
 // HTML for a code block. `line` is 1-based. The block carries the data it
 // needs to re-render itself larger ("Show more").
-export function snippetHtml(file: string, text: string, line: number, { before = 3, after = 3, tone = 'focus', label }: SnippetOptions = {}): string {
+export function snippetHtml(file: string, text: string, line: number, { before = 3, after = 3, tone = 'focus', label, whole = false }: SnippetOptions = {}): string {
   const lines = text.split('\n');
-  const from = Math.max(1, line - before);
-  const to = Math.min(lines.length, line + after);
+  const from = whole ? 1 : Math.max(1, line - before);
+  const to = whole ? lines.length : Math.min(lines.length, line + after);
   const width = String(to).length;
   const rows: string[] = [];
   for (let n = from; n <= to; n++) {
@@ -58,10 +58,17 @@ export function snippetHtml(file: string, text: string, line: number, { before =
   }
   const canGrow = from > 1 || to < lines.length;
   return `
-    <figure class="code" data-file="${esc(file)}" data-line="${line}" data-tone="${tone}" data-before="${before}" data-after="${after}">
+    <figure class="code${whole ? ' whole' : ''}" data-file="${esc(file)}" data-line="${line}" data-tone="${tone}" data-before="${before}" data-after="${after}">
       <figcaption>${fileLink(file, line, null, label)}<button type="button" class="btn tiny primary" data-open-file="${esc(file)}" data-line="${line}" data-col="1" title="Open ${esc(file)}:${line} in your editor">Open in editor</button>${canGrow ? `<button type="button" class="btn tiny ghost" data-grow>${before >= 20 ? 'Show less' : 'Show more'}</button>` : ''}</figcaption>
       <div class="lines" role="region" aria-label="Source of ${esc(file)} around line ${line}" tabindex="0">${rows.join('')}</div>
     </figure>`;
+}
+
+// A whole file scrolls in its own box: start it at the line in question.
+export function showLine(box: Element): void {
+  const lines = box.querySelector('.lines');
+  const hit = lines?.querySelector('.hl');
+  if (lines && hit) lines.scrollTop += hit.getBoundingClientRect().top - lines.getBoundingClientRect().top - 3 * hit.clientHeight;
 }
 
 // Looks up the source and renders it.

@@ -73,7 +73,7 @@ export async function start() {
     });
 
     const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-    await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), { editor: 'webstorm', idePort: IDE_PORT, root: FIXTURE, roots: { [APP]: FIXTURE }, apiBase: '' });
+    await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), { editor: 'webstorm', idePort: IDE_PORT, root: FIXTURE, roots: { [APP]: FIXTURE } });
     const page = ctx.pages()[0] ?? await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
@@ -93,12 +93,11 @@ export async function start() {
       await panel.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
       // The panel reconnects when the load completes; clear what the load itself did.
       await new Promise((r) => setTimeout(r, 500));
-      await panel.evaluate(() => { for (const id of ['#act-clear', '#net-clear', '#con-clear']) document.querySelector(id).click(); });
-      await until('an empty panel', () => panel.evaluate(() => !document.querySelector('#act-list').children.length && !document.querySelector('#net-rows').children.length));
+      await panel.evaluate(() => { for (const id of ['#net-clear', '#con-clear']) document.querySelector(id).click(); });
+      await until('an empty panel', () => panel.evaluate(() => !document.querySelector('#net-rows').children.length));
     };
     // The text of each click card, oldest first.
-    const clicks = () => panel.evaluate(() => [...document.querySelectorAll('#act-list .click')].reverse().map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
-    return { page, panel, api, opened, errors, open, clicks, until, close };
+    return { page, panel, api, opened, errors, open, until, close };
   } catch (e) {
     await close();
     throw e;

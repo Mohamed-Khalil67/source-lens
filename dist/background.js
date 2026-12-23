@@ -6,8 +6,21 @@ function ideOpenUrl(port, path, line, col) {
   return `http://127.0.0.1:${port}/api/file?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
 }
 var DEFAULT_IDE_PORT = 63342;
+var PORTS = [63342, 63343, 63344, 63345, 63346];
+var EDITORS = {
+  vscode: { name: "VS Code", scheme: "vscode", jetbrains: false },
+  "vscode-insiders": { name: "VS Code Insiders", scheme: "vscode-insiders", jetbrains: false },
+  vscodium: { name: "VSCodium", scheme: "vscodium", jetbrains: false },
+  cursor: { name: "Cursor", scheme: "cursor", jetbrains: false },
+  windsurf: { name: "Windsurf", scheme: "windsurf", jetbrains: false },
+  zed: { name: "Zed", scheme: "zed", jetbrains: false },
+  webstorm: { name: "WebStorm", scheme: "webstorm", jetbrains: true },
+  idea: { name: "IntelliJ IDEA", scheme: "idea", jetbrains: true },
+  phpstorm: { name: "PhpStorm", scheme: "phpstorm", jetbrains: true }
+};
+var isEditor = (v) => typeof v === "string" && Object.hasOwn(EDITORS, v);
 var IDE_BUSY = "The IDE is refusing requests: too many in the last minute. Wait a minute and try again.";
-async function askIdeToOpen(port, path, line, col) {
+async function askPort(port, path, line, col) {
   try {
     const res = await fetch(ideOpenUrl(port, path, line, col), { method: "GET", cache: "no-store" });
     if (res.status === 429) return "busy";
@@ -16,16 +29,22 @@ async function askIdeToOpen(port, path, line, col) {
     return "none";
   }
 }
+async function askIdeToOpen(port, path, line, col) {
+  for (const p of /* @__PURE__ */ new Set([port, ...PORTS])) {
+    const answer = await askPort(p, path, line, col);
+    if (answer !== "none") return answer;
+  }
+  return "none";
+}
 
 // src/background/open.ts
-var EDITOR_NAME = { vscode: "VS Code", cursor: "Cursor", webstorm: "WebStorm" };
 function settingsFor(raw, origin) {
   const r = typeof raw === "object" && raw !== null ? { ...raw } : {};
   const roots = typeof r.roots === "object" && r.roots !== null ? { ...r.roots } : {};
   const legacy = typeof r.root === "string" ? r.root : "";
   const own = roots[origin];
   const root = typeof own === "string" ? own : Object.keys(roots).length ? "" : legacy;
-  const editor = r.editor === "cursor" || r.editor === "webstorm" ? r.editor : "vscode";
+  const editor = isEditor(r.editor) ? r.editor : "vscode";
   const port = Number(r.idePort);
   return { root, editor, idePort: Number.isInteger(port) && port > 0 ? port : DEFAULT_IDE_PORT };
 }
@@ -35,7 +54,7 @@ function resolveInProject(file, root, editor) {
   const r = root.replaceAll("\\", "/").replace(/\/+$/, "");
   const absolute = /^([a-zA-Z]:\/|\/)/.test(f);
   if (!r) {
-    if (editor === "webstorm" && !absolute) return { ok: true, path: f };
+    if (EDITORS[editor].jetbrains && !absolute) return { ok: true, path: f };
     return { ok: false, reason: "Set the project folder in Source Lens settings to open files." };
   }
   const abs = absolute ? f : `${r}/${f}`;
@@ -43,10 +62,11 @@ function resolveInProject(file, root, editor) {
   return { ok: true, path: abs };
 }
 function ideUrl(editor, path, line, col) {
-  if (editor === "webstorm") return `webstorm://open?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
+  const { scheme, jetbrains } = EDITORS[editor];
+  if (jetbrains) return `${scheme}://open?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
   const encoded = path.split("/").map((seg) => /^[a-zA-Z]:$/.test(seg) ? seg : encodeURIComponent(seg)).join("/");
   const slashed = encoded.startsWith("/") ? encoded : `/${encoded}`;
-  return `${editor === "cursor" ? "cursor" : "vscode"}://file${slashed}:${line}:${col}`;
+  return `${scheme}://file${slashed}:${line}:${col}`;
 }
 function originOf(url) {
   try {
@@ -61,8 +81,8 @@ async function openInIde(tab, req) {
   const s = settingsFor(settings, originOf(tab.url));
   const resolved = resolveInProject(req.file, s.root, s.editor);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
-  const name = EDITOR_NAME[s.editor];
-  if (s.editor === "webstorm") {
+  const { name, jetbrains } = EDITORS[s.editor];
+  if (jetbrains) {
     const answer = await askIdeToOpen(s.idePort, resolved.path, req.line, req.col);
     if (answer === "ok") return { ok: true, editor: name, confirmed: true };
     if (answer === "busy") return { ok: false, reason: IDE_BUSY };

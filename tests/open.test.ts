@@ -34,6 +34,18 @@ test('VS Code and Cursor links encode each path segment', () => {
   assert.equal(ideUrl('cursor', '/home/me/app/a.ts', 3, 2), 'cursor://file/home/me/app/a.ts:3:2');
 });
 
+test('every editor gets its own link', () => {
+  for (const e of ['vscode-insiders', 'vscodium', 'windsurf', 'zed'] as const) assert.equal(ideUrl(e, '/a/b.ts', 1, 2), `${e}://file/a/b.ts:1:2`);
+  assert.equal(ideUrl('idea', '/a.ts', 1, 1), 'idea://open?file=%2Fa.ts&line=1&column=1');
+});
+
+test('a JetBrains IDE on the next port is still found', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async (url) => { if (!String(url).includes(':63343/')) throw new TypeError('refused'); return new Response(''); };
+  assert.equal(await askIdeToOpen(63342, 'a.ts', 1, 1), 'ok');
+});
+
 test('WebStorm link is a query URL', () => {
   assert.equal(ideUrl('webstorm', 'C:/w/a.ts', 5, 1), 'webstorm://open?file=C%3A%2Fw%2Fa.ts&line=5&column=1');
 });

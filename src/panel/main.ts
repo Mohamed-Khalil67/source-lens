@@ -1,14 +1,13 @@
 // Source Lens side panel shell: tabs, settings, connection to the inspected
 // tab, live events and the health strip. Feature logic lives in features/.
-import { DEFAULT_IDE_PORT, IDE_BUSY } from '../shared/ide';
+import { EDITORS, IDE_BUSY, isEditor } from '../shared/ide';
 import { PANEL_PORT, type RuntimeEvent } from '../shared/messages';
 import { clearSourceCache } from '../shared/sourcemap';
 import { emit, on, type TabName } from './core/bus';
 import { $, closest, esc, input } from './core/dom';
 import { openViaIde } from './core/editor';
 import { send } from './core/rpc';
-import { S, type Editor } from './core/state';
-import * as activity from './features/activity/activity';
+import { S } from './core/state';
 import * as consoleTab from './features/console/console';
 import * as errors from './features/console/errors';
 import * as inspect from './features/inspect/inspect';
@@ -73,8 +72,8 @@ $('#health').addEventListener('click', (e) => {
 });
 
 // ───────────── tabs (left to right, as shown) ─────────────
-const TABS: TabName[] = ['clicks', 'network', 'console', 'inspect'];
-const FIRST_TAB: TabName = 'clicks';
+const TABS: TabName[] = ['console', 'network', 'inspect'];
+const FIRST_TAB: TabName = 'console';
 function selectTab(name: TabName): void {
   for (const t of TABS) {
     const tab = $(`#tab-${t}`), panel = $(`#panel-${t}`);
@@ -125,16 +124,17 @@ function applySiteRoot(): void {
   S.settings.root = S.settings.roots[k] ?? (Object.keys(S.settings.roots).length ? '' : legacyRoot);
   input('#root').value = S.settings.root;
 }
-const showIdeFields = (): void => { $('#ide-fields').hidden = $<HTMLSelectElement>('#editor').value !== 'webstorm'; };
+for (const [value, { name }] of Object.entries(EDITORS)) $('#editor').append(new Option(name, value));
+const chosen = (): string => $<HTMLSelectElement>('#editor').value;
+// Only a JetBrains IDE can be asked whether it heard us.
+const showIdeFields = (): void => { const v = chosen(); $('#ide-fields').hidden = !(isEditor(v) && EDITORS[v].jetbrains); $('#ide-status').textContent = ''; };
 $('#editor').addEventListener('change', showIdeFields);
-const isEditor = (v: unknown): v is Editor => v === 'vscode' || v === 'cursor' || v === 'webstorm';
 async function loadSettings(): Promise<void> {
   const { settings } = await chrome.storage.local.get('settings');
   if (typeof settings === 'object' && settings !== null) {
     const root: unknown = Reflect.get(settings, 'root');
     const editor: unknown = Reflect.get(settings, 'editor');
     const idePort: unknown = Reflect.get(settings, 'idePort');
-    const apiBase: unknown = Reflect.get(settings, 'apiBase');
     const roots: unknown = Reflect.get(settings, 'roots');
     if (typeof roots === 'object' && roots !== null) {
       for (const [k, v] of Object.entries(roots)) if (typeof v === 'string') S.settings.roots[k] = v;
@@ -142,13 +142,10 @@ async function loadSettings(): Promise<void> {
     if (typeof root === 'string') S.settings.root = root;
     if (isEditor(editor)) S.settings.editor = editor;
     if (typeof idePort === 'number' && idePort > 0) S.settings.idePort = idePort;
-    if (typeof apiBase === 'string') S.settings.apiBase = apiBase;
   }
   legacyRoot = S.settings.root;
   $<HTMLSelectElement>('#editor').value = S.settings.editor;
   showIdeFields();
-  input('#ide-port').value = String(S.settings.idePort || DEFAULT_IDE_PORT);
-  input('#api-base').value = S.settings.apiBase;
 }
 function readSettingsForm(): void {
   S.settings.root = input('#root').value.trim();
@@ -156,8 +153,6 @@ function readSettingsForm(): void {
   if (k) S.settings.roots[k] = S.settings.root;
   const editor = $<HTMLSelectElement>('#editor').value;
   if (isEditor(editor)) S.settings.editor = editor;
-  S.settings.idePort = Number(input('#ide-port').value) || DEFAULT_IDE_PORT;
-  S.settings.apiBase = input('#api-base').value.trim();
 }
 $('#settings-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -176,17 +171,17 @@ $('#ide-test').addEventListener('click', () => {
     readSettingsForm();
     const status = $('#ide-status');
     delete status.dataset.tone;
-    if (S.settings.editor !== 'webstorm') { status.textContent = `${S.settings.editor} opens through its own URL; no port needed.`; return; }
+    const { name } = EDITORS[S.settings.editor];
     status.textContent = 'Checking…';
-    // WebStorm takes a path relative to its open project, so a missing folder is fine here.
+    // These IDEs take a path relative to their open project, so a missing folder is fine here.
     const dir = S.settings.root.replaceAll('\\', '/').replace(/\/$/, '');
     const answer = await openViaIde(dir ? `${dir}/package.json` : 'package.json', 1, 1);
     if (answer !== 'ok') status.dataset.tone = 'bad';
     status.textContent = answer === 'busy' ? IDE_BUSY : answer === 'ok'
-      ? 'WebStorm answered. Check that package.json opened: it answers even when it can\'t find a file.'
-      : typeof answer === 'number'
-        ? `Port ${S.settings.idePort} answered with error ${answer}. ${answer === 404 ? 'Install the IDE Remote Control plugin, restart WebStorm, and check package.json is in the project folder.' : 'Check "Allow unsigned requests" in WebStorm.'}`
-        : `Nothing answered on port ${S.settings.idePort}. Is WebStorm running? Check its port under Settings, Build, Execution, Deployment, Debugger.`;
+      ? `${name} answered. Check that package.json opened.`
+      : answer === 404 ? 'Error 404: install the IDE Remote Control plugin, restart, and check the project folder.'
+        : typeof answer === 'number' ? `Error ${answer}: turn on "Allow unsigned requests" in ${name}.`
+          : `${name} didn't answer on ports 63342–63346. Is it running?`;
   })();
 });
 
@@ -238,7 +233,6 @@ function resetView(): void {
   inspect.reset(); // ask the new page for its root element again
   network.clear();
   errors.clear();
-  activity.clear();
   setPicking(false);
   clearSourceCache();
 }
@@ -273,8 +267,6 @@ async function connect(): Promise<void> {
   for (const n of snap.net) { S.net.set(n.id, n); network.upsert(n); }
   consoleTab.load(snap.errors, snap.logs);
   for (const e of snap.errors) void errors.add(e);
-  S.clicks = snap.clicks; S.navs = snap.navs; S.logs = [...snap.logs];
-  activity.refresh();
   renderFramework();
   inspect.render();
 }
@@ -286,13 +278,11 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
   const ev = msg as RuntimeEvent; // sent by our content script (see content/isolated.ts)
   switch (ev.evt) {
     case 'framework': S.framework = ev.payload; renderFramework(); if (!S.selection) inspect.render(); break;
-    case 'net:start': S.net.set(ev.payload.id, ev.payload); network.upsert(ev.payload); activity.refresh(); break;
-    case 'net:end': { const n = S.net.get(ev.payload.id); if (n) { Object.assign(n, ev.payload); network.upsert(n); activity.refresh(); } break; }
-    case 'err:add': void errors.add(ev.payload).then(() => activity.refresh()); activity.refresh(); break;
-    case 'err:update': errors.update(ev.payload); activity.refresh(); break;
-    case 'log': S.logs.push(ev.payload); if (S.logs.length > 500) S.logs.shift(); consoleTab.addLog(ev.payload); activity.refresh(); break;
-    case 'click': S.clicks.push(ev.payload); S.clicks.sort((a, b) => a.time - b.time); if (S.clicks.length > 100) S.clicks.shift(); activity.refresh(); break;
-    case 'nav': S.navs.push(ev.payload); if (S.navs.length > 100) S.navs.shift(); activity.refresh(); break;
+    case 'net:start': S.net.set(ev.payload.id, ev.payload); network.upsert(ev.payload); break;
+    case 'net:end': { const n = S.net.get(ev.payload.id); if (n) { Object.assign(n, ev.payload); network.upsert(n); } break; }
+    case 'err:add': void errors.add(ev.payload); break;
+    case 'err:update': errors.update(ev.payload); break;
+    case 'log': S.logs.push(ev.payload); if (S.logs.length > 500) S.logs.shift(); consoleTab.addLog(ev.payload); break;
     case 'selection': S.selection = ev.payload; setPicking(false); selectTab('inspect'); inspect.render(); break;
     case 'picker': setPicking(ev.payload.active); break;
   }
@@ -309,7 +299,6 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 
 // ───────────── start ─────────────
 network.init();
-activity.init({ request: (id) => { void network.openDetail(id); }, error: openError });
 network.onOpenError(openError);
 consoleTab.init({ request: (id) => { selectTab('network'); void network.openDetail(id); } });
 inspect.init(() => { void startPick(); });

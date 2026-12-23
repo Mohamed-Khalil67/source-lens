@@ -16,15 +16,6 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
   after(async () => { await t?.close(); });
 
   const add = () => t.page.locator('button[title="Add to cart"]');
-  // Waits until the newest click card matches every pattern, then returns it.
-  const card = async (...patterns) => {
-    let last = '';
-    await t.until(`a click card matching ${patterns.join(' ')}`, async () => {
-      last = (await t.clicks()).at(-1) ?? '';
-      return patterns.every((p) => p.test(last));
-    }).catch((e) => { throw new Error(`${e.message}\nNewest card: ${last || '(none)'}`); });
-    return last;
-  };
   // The Network rows as "METHOD name status | call site".
   const rows = () => t.panel.evaluate(() => [...document.querySelectorAll('#net-rows tr')].map((r) => `${r.querySelector('.nm').textContent.trim()} ${r.querySelector('.st').textContent} | ${r.querySelector('.site-line').textContent.trim()}`));
   const codeOf = async (name) => {
@@ -47,105 +38,8 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
   };
   const back = () => click('#net-detail [data-act="back"]');
 
-  describe('Clicks', () => {
-    test('a guest who adds to cart sees the handler line and the redirect', async () => {
-      await t.open('/');
-      await add().click();
-      const text = await card(/Page changed to .*\/login/);
-      assert.match(text, new RegExp(`product-card\\.component\\.html:${clickLine()}(?!\\d)`));
-      assert.match(text, /addToCart\.emit/);
-      assert.doesNotMatch(text, /Request|no handler/);
-    });
-
-    test('adding to cart shows the request, the logs and the reload', async () => {
-      await t.open('/', { loggedIn: true });
-      await add().locator('span').click(); // the icon inside the button
-      const text = await card(/POST https:\/\/api\.fixture\.test\/api\/cart → 200/, /GET https:\/\/api\.fixture\.test\/api\/cart → 200/);
-      assert.match(text, new RegExp(`product-card\\.component\\.html:${clickLine()}(?!\\d)`));
-      assert.match(text, /\[cart\] add/);
-    });
-
-    test('a server error is marked in the click and in the Network tab', async () => {
-      await t.open('/', { loggedIn: true });
-      t.api.failCart = true;
-      await add().click();
-      await card(/POST .*\/cart → 500/);
-      await t.until('the failed row', async () => (await rows()).some((r) => r.startsWith('POST cart 500')));
-    });
-
-    test('pressing Enter in a form shows the submit handler on the form', async () => {
-      await t.open('/login');
-      await t.page.locator('input[type=email]').fill('typed-secret@example.com');
-      await t.page.locator('input[type=email]').press('Enter');
-      const text = await card(/POST .*\/auth\/signin → 200/, /Page changed to/);
-      assert.match(text, new RegExp(`login\\.component\\.html:${lineOf('src/app/login/login.component.html', '(submit)')}(?!\\d)`));
-      assert.doesNotMatch(text, /typed-secret/);
-    });
-
-    test('a click that does nothing says so, and a label counts once', async () => {
-      await t.open('/login');
-      await t.page.getByText('Keep me signed in').click();
-      await card(/No request, page change or message was recorded/);
-      await new Promise((r) => setTimeout(r, 500));
-      assert.equal((await t.clicks()).length, 1);
-    });
-
-    test('typed editable text is never recorded', async () => {
-      await t.open('/');
-      await t.page.locator('#note').fill('typed-secret');
-      await t.page.locator('#note').click();
-      const text = await card(/Clicked <div>/);
-      assert.doesNotMatch(text, /typed-secret/);
-    });
-
-    test('a copied report names where the click happened', async () => {
-      await t.open('/');
-      await add().click();
-      await card(/Page changed to/);
-      const report = await t.panel.evaluate(async () => {
-        let copied = '';
-        navigator.clipboard.writeText = async (text) => { copied = text; };
-        document.querySelector('[data-copy-click]').click();
-        await new Promise((r) => setTimeout(r, 200));
-        return copied;
-      });
-      assert.match(report, /Clicked <button> "Add to cart" on http:\/\/localhost:4310\/\n/);
-      assert.match(report, /Page changed to: http:\/\/localhost:4310\/login/);
-    });
-
-    test('a flood of logs says how many were skipped, even if nothing follows', async () => {
-      await t.open('/');
-      await t.page.evaluate(() => document.querySelector('h2').addEventListener('click', () => { for (let i = 0; i < 1000; i++) console.log(i); }, { once: true }));
-      await t.page.locator('h2').click();
-      await card(/Source Lens skipped 700 console messages/);
-    });
-
-    test('a double click is two clicks, and a label never ends in half an emoji', async () => {
-      await t.open('/');
-      await t.page.evaluate(() => { document.querySelector('#search').textContent = `x${'🍋'.repeat(30)}`; });
-      await t.page.locator('#search').dblclick();
-      await t.until('two cards', async () => (await t.clicks()).length === 2);
-      assert.ok((await t.clicks()).every((c) => c.includes(`“x${'🍋'.repeat(19)}”`)), String(await t.clicks()));
-    });
-    test('a click that removes its own element still names the line', async () => {
-      await t.open('/', { loggedIn: true });
-      await t.page.evaluate(() => document.querySelector('button[title="Add to cart"]').addEventListener('click', (e) => e.currentTarget.closest('app-product-card').remove()));
-      await add().locator('span').click(); // the handler is on the button, one level up
-      assert.match(await card(/product-card/), new RegExp(`product-card\\.component\\.html:${clickLine()}(?!\\d)`));
-      assert.equal(await add().count(), 0);
-    });
-
-    test('an element outside any component says no source was found', async () => {
-      await t.open('/');
-      await t.page.evaluate(() => { const b = document.createElement('button'); b.id = 'loose'; b.textContent = 'Loose'; document.body.append(b); });
-      await t.page.locator('#loose').click();
-      assert.match(await card(/Loose/), /No source found/);
-      await t.page.evaluate(() => document.querySelector('#loose').remove());
-    });
-  });
-
   describe('Alt+click and Pick', () => {
-    test('Alt+click opens the template line, records nothing and leaves the app alone', async () => {
+    test('Alt+click opens the template line and leaves the app alone', async () => {
       await t.open('/');
       t.opened.length = 0;
       await add().click({ modifiers: ['Alt'] });
@@ -155,9 +49,8 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       assert.match(t.opened[0], new RegExp(`line=${lineOf(CARD, '<span>')}(?!\\d)`));
       await new Promise((r) => setTimeout(r, 500));
       assert.equal(new URL(t.page.url()).pathname, '/');
-      assert.deepEqual(await t.clicks(), []);
       await add().click(); // a plain click still works afterwards
-      await card(/Page changed to/);
+      await t.page.waitForURL(/\/login/);
     });
 
     test('Alt+click and Pick open a disabled button', async () => {
@@ -203,7 +96,6 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
     test('a request started by a resource is matched to its service by URL', async () => {
       await t.open('/');
       await t.page.locator('#search').click();
-      await card(/GET .*\/products\?keyword=… → 200/);
       await t.until('the service line', async () => (await rows()).some((r) => r.includes('product.service.ts') && r.includes('matched by URL')));
     });
 
@@ -325,21 +217,18 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.until('an empty console', async () => (await rows()).length === 0);
     });
 
+    test('a flood of logs says how many were skipped, even if nothing follows', async () => {
+      await t.open('/');
+      await t.page.evaluate(() => document.querySelector('h2').addEventListener('click', () => { for (let i = 0; i < 1000; i++) console.log(i); }, { once: true }));
+      await t.page.locator('h2').click();
+      await t.until('the count of skipped messages', async () => /Source Lens skipped 700 console messages/.test(await textOf('#con-list')));
+    });
+
     test('a warning points at the app line that logged it, not at a wrapper', async () => {
       await t.open('/');
       await add().click();
       await t.until('the line', async () => (await textOf('#con-list .con-src')) !== '');
       assert.match(await textOf('#con-list .con-src'), new RegExp(`product-list\\.component\\.ts:${lineOf(LIST_TS, 'console.warn')}$`));
-    });
-
-    test('an error in a click opens in the Console tab', async () => {
-      await t.open('/');
-      await t.page.evaluate(() => document.querySelector('h2').addEventListener('click', () => console.error('from the click'), { once: true }));
-      await t.page.locator('h2').click();
-      await card(/Error ?from the click/);
-      await click('#act-list [data-err-key]');
-      assert.equal(await t.panel.evaluate(() => document.querySelector('[role=tab][aria-selected=true]').id), 'tab-console');
-      await t.until('the opened error', async () => /What this means/.test(await textOf('#con-list details[open]')));
     });
 
     test('messages read as they do in F12, and empty ones are skipped', async () => {
@@ -396,6 +285,17 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.page.evaluate(() => document.querySelector('#search').remove());
       await click('.dom-node.ancestor'); // walking on from it still works
       await t.until('the ancestor', async () => /^html/.test(await textOf('.dom-sum .cur')));
+      // The whole of both files, with the line in question in view.
+      await t.page.locator('h2').click({ modifiers: ['Alt'] });
+      await click('#tab-inspect');
+      await t.until('the whole class', () => t.panel.evaluate(() => {
+        const fig = document.querySelector('#cls-code figure.whole');
+        if (!fig) return false;
+        const lines = [...fig.querySelectorAll('.ln')];
+        const box = fig.querySelector('.lines').getBoundingClientRect();
+        const hit = fig.querySelector('.hl').getBoundingClientRect();
+        return lines[0].querySelector('.no').textContent === '1' && lines.length > 10 && hit.top >= box.top && hit.bottom <= box.bottom;
+      }));
     });
   });
 
@@ -403,7 +303,6 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
     test('file links in the panel open their file and line', async () => {
       await t.open('/', { loggedIn: true });
       await add().click();
-      await card(/POST .*\/cart → 200/);
       await t.until('the call site', async () => (await rows()).some((r) => /^POST cart .*product-list/.test(r)));
 
       // Clicks the element the expression finds, and returns what the IDE was asked for.
@@ -419,7 +318,6 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       const asked = (file, line) => new RegExp(`file=${path.join(FIXTURE, file).replaceAll('\\', '/').replaceAll('.', '\\.')}&line=${line}&`);
       const postRow = "[...document.querySelectorAll('#net-rows tr')].find((r) => r.querySelector('.nm').textContent.includes('POST'))";
 
-      assert.match(await follow("document.querySelector('#act-list .where .file-link')"), asked(CARD, clickLine()));
       assert.match(await follow(`${postRow}.querySelector('.site .file-link')`), asked(LIST_TS, lineOf(LIST_TS, 'this.cart.add(id)')));
       await t.panel.evaluate((row) => eval(row).querySelector('.row-open').click(), postRow);
       assert.match(await follow("document.querySelector('#net-detail .tab-body [data-open-file]')"), asked(LIST_TS, lineOf(LIST_TS, 'this.cart.add(id)')));
@@ -430,14 +328,13 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.open('/', { loggedIn: true });
       await t.page.evaluate(() => { for (let i = 0; i < 25; i++) { console.error(`error ${i} ${'x'.repeat(200)}`); console.warn(`warning ${i}`); } });
       await t.page.evaluate(() => Promise.all(Array.from({ length: 25 }, (_, i) => fetch(`https://api.fixture.test/status/500?i=${i}`))));
-      for (let i = 0; i < 12; i++) await t.page.locator('h2').click();
-      await t.until('two-digit counts', async () => (await textOf('#act-count')) === '12' && (await textOf('#net-fail')) === '25' && (await textOf('#con-warn')) === '25');
+      await t.until('two-digit counts', async () => (await textOf('#net-fail')) === '25' && (await textOf('#con-warn')) === '25');
       // Fonts differ between machines: DejaVu Sans is among the widest.
       for (const font of ['', '"DejaVu Sans"']) {
         await t.panel.evaluate((f) => document.documentElement.style.setProperty('--sans', f || null), font);
         for (const width of [320, 360, 430]) {
           await t.panel.setViewportSize({ width, height: 900 });
-          for (const tab of ['clicks', 'network', 'console', 'inspect']) {
+          for (const tab of ['console', 'network', 'inspect']) {
             const where = `${tab} at ${width}px ${font}`;
             await click(`#tab-${tab}`);
             const cut = await t.panel.evaluate(() => [...document.querySelectorAll('button, input, select')]
@@ -451,18 +348,18 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.panel.setViewportSize({ width: 430, height: 900 });
     });
 
-    test('the four tabs work from the keyboard', async () => {
+    test('the three tabs work from the keyboard', async () => {
       await t.panel.bringToFront();
-      await click('#tab-clicks');
-      await t.panel.locator('#tab-clicks').focus();
+      await click('#tab-console');
+      await t.panel.locator('#tab-console').focus();
       const seen = [];
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 3; i++) {
         seen.push(await t.panel.evaluate(() => document.activeElement.id));
         await t.panel.keyboard.press('ArrowRight');
         await t.panel.keyboard.press('Enter');
       }
       await t.page.bringToFront();
-      assert.deepEqual(seen, ['tab-clicks', 'tab-network', 'tab-console', 'tab-inspect']);
+      assert.deepEqual(seen, ['tab-console', 'tab-network', 'tab-inspect']);
     });
 
     test('a reload empties the panel and reconnects', async () => {
@@ -471,6 +368,15 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await t.until('the error', async () => (await textOf('#con-count')) === '1');
       await t.page.reload({ waitUntil: 'networkidle' });
       await t.until('the old error to go', async () => !(await textOf('#con-list')).includes('before the reload') && /Angular/.test(await textOf('#fw')));
+    });
+
+    test('the settings offer every editor, and a link test only for JetBrains', async () => {
+      await t.open('/');
+      const editors = await t.panel.evaluate(() => [...document.querySelectorAll('#editor option')].map((o) => o.value));
+      assert.deepEqual(editors, ['vscode', 'vscode-insiders', 'vscodium', 'cursor', 'windsurf', 'zed', 'webstorm', 'idea', 'phpstorm']);
+      const testShown = (editor) => t.panel.evaluate((v) => { const s = document.querySelector('#editor'); s.value = v; s.dispatchEvent(new Event('change')); return !document.querySelector('#ide-fields').hidden; }, editor);
+      assert.equal(await testShown('zed'), false);
+      assert.equal(await testShown('webstorm'), true);
     });
 
     test('the header says which version is loaded', async () => {

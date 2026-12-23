@@ -31,27 +31,18 @@
       <h2>Settings</h2>
       <label for="root">Project folder</label>
       <input id="root" name="root" type="text" spellcheck="false" autocomplete="off" placeholder="C:\work\my-app">
-      <p class="help">Used to open files in your editor, remembered for this site. The folder that contains <code>src/</code>. WebStorm can open files without it.</p>
+      <p class="help">The folder that contains <code>src/</code>.</p>
       <label for="editor">Editor</label>
-      <select id="editor" name="editor">
-        <option value="vscode">VS Code</option>
-        <option value="cursor">Cursor</option>
-        <option value="webstorm">WebStorm</option>
-      </select>
+      <select id="editor" name="editor"></select>
       <div id="ide-fields" hidden>
-      <label for="ide-port">IDE port</label>
-      <input id="ide-port" name="idePort" type="number" min="1" max="65535" inputmode="numeric" placeholder="63342">
-      <p class="help">WebStorm's built-in server, <code>63342</code> by default. Install the <em>IDE Remote Control</em> plugin (Settings &rsaquo; Plugins) to open files. Also turn on <em>Allow unsigned requests</em> (search Settings for &ldquo;unsigned&rdquo;), or the IDE asks you to confirm every open.</p>
-      <div class="row">
-        <button type="button" class="btn ghost small" id="ide-test">Test editor link</button>
-        <span class="saved" id="ide-status" role="status"></span>
+        <p class="help">Needs the <em>IDE Remote Control</em> plugin.</p>
+        <div class="row">
+          <button type="button" class="btn ghost small" id="ide-test">Test editor link</button>
+          <span class="saved" id="ide-status" role="status"></span>
+        </div>
       </div>
-      </div>
-      <label for="api-base">API base URL</label>
-      <input id="api-base" name="apiBase" type="text" spellcheck="false" autocomplete="off" placeholder="https://api.example.com/">
-      <p class="help">Optional. Network lists only calls under this URL (separate several with commas). Leave empty to detect your backend from its JSON responses.</p>
       <div class="row">
-        <button type="submit" class="btn primary">Save</button>
+        <button type="submit" class="btn">Save</button>
         <span class="saved" id="saved" role="status"></span>
       </div>
     </form>
@@ -59,26 +50,17 @@
 
   <div class="tabs">
     <div class="tablist" focusgroup="tablist nomemory" aria-label="Source Lens views">
-      <button type="button" role="tab" id="tab-clicks" aria-selected="true" focusgroupstart>Clicks <span class="count" id="act-count"></span></button>
+      <button type="button" role="tab" id="tab-console" aria-selected="true" focusgroupstart>Console <span class="count" id="con-warn" title="Warnings"></span> <span class="count bad" id="con-count"></span></button>
       <button type="button" role="tab" id="tab-network">Network <span class="count" id="net-count"></span> <span class="count bad" id="net-fail"></span></button>
-      <button type="button" role="tab" id="tab-console">Console <span class="count" id="con-warn" title="Warnings"></span> <span class="count bad" id="con-count"></span></button>
       <button type="button" role="tab" id="tab-inspect">Inspect</button>
     </div>
 
     <main class="panels">
-      <section role="tabpanel" id="panel-clicks" aria-labelledby="tab-clicks">
-        <div class="wrap">
-          <div class="typebar"><p class="note" id="act-note" hidden>What followed each click, linked by timing only. Reports hide query values; check console text before sharing.</p><button type="button" class="btn ghost small" id="act-clear">Clear</button></div>
-          <div id="act-list"></div>
-          <p class="empty" id="act-empty">Click something in your app. Each click appears here with its template line and what followed: page changes, requests, errors and console messages.</p>
-        </div>
-      </section>
-
       <section role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" hidden>
         <div class="wrap" id="inspect"></div>
       </section>
 
-      <section role="tabpanel" id="panel-console" aria-labelledby="tab-console" hidden>
+      <section role="tabpanel" id="panel-console" aria-labelledby="tab-console">
         <div class="console">
           <div class="con-bar">
             <div class="toolbar">

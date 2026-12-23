@@ -2,11 +2,10 @@
 // Alt+click works with the side panel closed (architecture AD-5). The file path
 // came from page data, so every path is checked against the project folder
 // here before anything is opened (INV-2).
-import { askIdeToOpen, DEFAULT_IDE_PORT, IDE_BUSY } from '../shared/ide';
+import { askIdeToOpen, DEFAULT_IDE_PORT, EDITORS, IDE_BUSY, isEditor, type Editor } from '../shared/ide';
 import type { OpenInIdeRequest, OpenInIdeResult } from '../shared/messages';
 
-export type Editor = 'vscode' | 'cursor' | 'webstorm';
-const EDITOR_NAME: Record<Editor, string> = { vscode: 'VS Code', cursor: 'Cursor', webstorm: 'WebStorm' };
+export type { Editor };
 
 export interface Settings { root: string; editor: Editor; idePort: number }
 
@@ -18,7 +17,7 @@ export function settingsFor(raw: unknown, origin: string): Settings {
   const legacy = typeof r.root === 'string' ? r.root : '';
   const own = roots[origin];
   const root = typeof own === 'string' ? own : Object.keys(roots).length ? '' : legacy;
-  const editor: Editor = r.editor === 'cursor' || r.editor === 'webstorm' ? r.editor : 'vscode';
+  const editor: Editor = isEditor(r.editor) ? r.editor : 'vscode';
   const port = Number(r.idePort);
   return { root, editor, idePort: Number.isInteger(port) && port > 0 ? port : DEFAULT_IDE_PORT };
 }
@@ -26,7 +25,7 @@ export function settingsFor(raw: unknown, origin: string): Settings {
 export type ResolvedPath = { ok: true; path: string } | { ok: false; reason: string };
 
 // The absolute path of `file` under the project folder `root`, with forward
-// slashes. Refuses `..` and anything outside the folder. WebStorm alone may take
+// slashes. Refuses `..` and anything outside the folder. JetBrains IDEs may take
 // a relative path, because it resolves that against the project it has open.
 export function resolveInProject(file: string, root: string, editor: Editor): ResolvedPath {
   const f = file.replaceAll('\\', '/').replace(/^\.\//, '');
@@ -34,7 +33,7 @@ export function resolveInProject(file: string, root: string, editor: Editor): Re
   const r = root.replaceAll('\\', '/').replace(/\/+$/, '');
   const absolute = /^([a-zA-Z]:\/|\/)/.test(f);
   if (!r) {
-    if (editor === 'webstorm' && !absolute) return { ok: true, path: f };
+    if (EDITORS[editor].jetbrains && !absolute) return { ok: true, path: f };
     return { ok: false, reason: 'Set the project folder in Source Lens settings to open files.' };
   }
   const abs = absolute ? f : `${r}/${f}`;
@@ -42,13 +41,14 @@ export function resolveInProject(file: string, root: string, editor: Editor): Re
   return { ok: true, path: abs };
 }
 
-// Deep link for VS Code / Cursor (`vscode://file/...`) or WebStorm's webstorm://.
+// The editor's own link: `vscode://file/...`, or `webstorm://open?...`.
 export function ideUrl(editor: Editor, path: string, line: number, col: number): string {
-  if (editor === 'webstorm') return `webstorm://open?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
+  const { scheme, jetbrains } = EDITORS[editor];
+  if (jetbrains) return `${scheme}://open?file=${encodeURIComponent(path)}&line=${line}&column=${col}`;
   // Encode each path segment so `#`, `?` and `%` in a name can't change the link.
   const encoded = path.split('/').map((seg) => (/^[a-zA-Z]:$/.test(seg) ? seg : encodeURIComponent(seg))).join('/');
   const slashed = encoded.startsWith('/') ? encoded : `/${encoded}`;
-  return `${editor === 'cursor' ? 'cursor' : 'vscode'}://file${slashed}:${line}:${col}`;
+  return `${scheme}://file${slashed}:${line}:${col}`;
 }
 
 export function originOf(url: string | undefined): string {
@@ -61,8 +61,8 @@ export async function openInIde(tab: chrome.tabs.Tab, req: OpenInIdeRequest): Pr
   const s = settingsFor(settings, originOf(tab.url));
   const resolved = resolveInProject(req.file, s.root, s.editor);
   if (!resolved.ok) return { ok: false, reason: resolved.reason };
-  const name = EDITOR_NAME[s.editor];
-  if (s.editor === 'webstorm') {
+  const { name, jetbrains } = EDITORS[s.editor];
+  if (jetbrains) {
     const answer = await askIdeToOpen(s.idePort, resolved.path, req.line, req.col);
     if (answer === 'ok') return { ok: true, editor: name, confirmed: true };
     // The IDE is there, so the URL scheme would only hide why nothing opened.

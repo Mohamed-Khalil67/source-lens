@@ -6,21 +6,6 @@ have a visible result. **Unit** = `npm test`, **Browser** = `npm run test:e2e`
 (a real Chromium with the extension, on `tests/e2e/fixture`). GitHub runs both
 on Linux, Windows and macOS.
 
-## Clicks
-
-| Case | Expected | Covered by |
-|---|---|---|
-| Button with a handler, redirect follows | Template line, request, console, page change | Browser |
-| Enter in a form | The form's submit line | Browser |
-| Click that does nothing, label and its field | Says nothing followed; one card | Browser |
-| Double click; name longer than 40 characters with emoji | Two cards; no half emoji | Browser |
-| Editable text | Never recorded | Browser |
-| Server error after a click | Marked on the card and in Network | Browser |
-| More than 300 console messages a second | Says how many were skipped | Browser |
-| Copy report | Values in URLs hidden, place of click named | Unit, Browser |
-| Click that removes its own element | Card still names the line | Browser |
-| Element outside any Angular component | "No source found" | Browser |
-
 ## Alt+click and Pick
 
 | Case | Expected | Covered by |
@@ -67,6 +52,7 @@ on Linux, Windows and macOS.
 | Component, template line, layout warnings | Shown | Browser |
 | Picked element removed | Panel keeps working | Browser |
 | Server-rendered, hydrated, zoned app | SSR badge, no zoneless badge, transfer cache listed, right lines | Manual, checked once on a copy of the fixture |
+| Template and class of a picked element | Whole file, scrolled to the line | Browser |
 
 ## The panel and the editor
 

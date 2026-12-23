@@ -5,7 +5,7 @@ import type { Body, Header, NetEntry } from '../../../shared/messages';
 import { findDefinitions, nearbyCalls, type Definition } from '../../../shared/callsites';
 import { isAppFrame, mapStack, type AppFrame } from '../../../shared/sourcemap';
 import { SHORT, meaning } from '../../../shared/status-codes';
-import { readableUrl } from '../../../shared/timeline';
+import { readableUrl } from '../../../shared/url';
 import { emit, on } from '../../core/bus';
 import { codeBlock, projectSources } from '../../core/code';
 import { $, $$, $maybe, chipGroup, closest, copyText, esc, input, setChip } from '../../core/dom';
@@ -21,7 +21,6 @@ type StatusClass = '2xx' | '3xx' | '4xx' | '5xx' | 'failed' | 'aborted' | 'pendi
 const urlOf = (u: string): URL | null => { try { return new URL(u); } catch { return null; } };
 const headerVal = (list: Header[] | undefined, name: string): string => list?.find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
 const isJsonResponse = (n: NetEntry): boolean => /json/.test(headerVal(n.resHeaders, 'content-type')) || /^\s*[[{]/.test(n.resBody?.text ?? '');
-const apiBases = (): string[] => S.settings.apiBase.split(',').map((s) => s.trim()).filter(Boolean);
 const isLocal = (host: string): boolean => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost') || host.endsWith('.test');
 
 // Analytics, tags, ads and error reporters: never your backend.
@@ -57,8 +56,6 @@ export function isBackendCall(n: NetEntry): boolean {
   // Replayed from the server's transfer cache: an API response by definition.
   if (n.kind === 'transfer') return true;
   if (scope !== 'api') return true;
-  const bases = apiBases();
-  if (bases.length) return bases.some((b) => n.url.startsWith(b));
   const u = urlOf(n.url);
   if (!u || !/^https?:$/.test(u.protocol)) return false; // blob: and data: stay in the page
   if (u.origin === urlOf(S.tabUrl)?.origin) {

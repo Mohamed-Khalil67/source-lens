@@ -3,7 +3,7 @@
   // src/shared/messages.ts
   var OUT = "__felens:out";
   var IN = "__felens:in";
-  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "nav", "eval:done"]);
+  var PAGE_EVENTS = /* @__PURE__ */ new Set(["reply", "framework", "net:start", "net:end", "err", "log", "eval:done"]);
   var isRecord = (v) => typeof v === "object" && v !== null;
   function parse(detail) {
     if (typeof detail !== "string") return null;
@@ -28,8 +28,6 @@
         return str("message") && str("stack") && num("time");
       case "log":
         return str("id") && num("time") && str("stack") && Array.isArray(p.args) && p.args.every(isVal);
-      case "nav":
-        return str("id") && num("time") && str("url");
       default:
         return true;
     }
@@ -280,89 +278,6 @@
     const hit = findTemplateLine(tpl.text, desc);
     const several = tpl.inline && (tpl.text.match(/\btemplate\s*:\s*`/g)?.length ?? 0) > 1;
     return hit ? { file: tpl.file, line: hit.line, exact: hit.exact && !several } : null;
-  }
-
-  // src/shared/timeline.ts
-  var startOf = (s, n) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
-  var clip = (s, n = 160) => s.length > n ? `${startOf(s, n)}\u2026` : s;
-  var BINDINGS = {
-    click: [/\((?:click|dblclick)\)\s*=/, /\[?routerLink\]?\s*=/, /\[?href\]?\s*=/],
-    change: [/\((?:change|ngModelChange|input)\)\s*=/],
-    submit: [/\((?:ngSubmit|submit)\)\s*=/]
-  };
-  function handlerInTag(text, line, tag, events = "click") {
-    const lines = text.split("\n");
-    if (line < 1 || line > lines.length) return null;
-    const lineStart = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
-    const inLine = (lines[line - 1] ?? "").indexOf(`<${tag}`);
-    const start2 = lineStart + Math.max(0, inLine);
-    let quote = "", end = start2;
-    for (; end < text.length; end++) {
-      const c = text[end];
-      if (quote) {
-        if (c === quote) quote = "";
-      } else if (c === '"' || c === "'") quote = c;
-      else if (c === ">") break;
-    }
-    const inTag = text.slice(start2, end);
-    const hit = BINDINGS[events].map((re) => re.exec(inTag)).find((m) => m !== null);
-    const at = hit ? text.slice(0, start2 + hit.index).split("\n").length : line;
-    return { line: at, code: clip((lines[at - 1] ?? "").trim()), bound: !!hit };
-  }
-
-  // src/content/activity.ts
-  var lastLabelled = null;
-  var CONTROL = 'button,a,[role="button"],input,select,textarea,label,summary';
-  function labelOf(el) {
-    if (el instanceof HTMLElement && el.isContentEditable) return "";
-    const named = el.getAttribute("aria-label") || el.getAttribute("title");
-    if (named) return startOf(named, 40);
-    if (el.matches("input,select,textarea")) return startOf(el.getAttribute("placeholder") || el.getAttribute("name") || el.getAttribute("type") || "", 40);
-    const text = el.matches('button,a,[role="button"],label,summary') ? el.textContent : [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(" ");
-    return startOf((text ?? "").replace(/\s+/g, " ").trim(), 40);
-  }
-  async function lineOf(host2, el, file, events) {
-    const desc = host2.describe(el);
-    const loc = await templateLocation(file, host2.scripts(), desc);
-    if (!loc) return null;
-    const tpl = await templateFor(file, host2.scripts());
-    const hit = tpl ? handlerInTag(tpl.text, loc.line, desc.tag, events) : null;
-    return { file: loc.file, exact: loc.exact, line: hit?.line ?? loc.line, code: hit?.code ?? "", bound: hit?.bound ?? false };
-  }
-  var DEPTH = 5;
-  function watchClicks(host2, record) {
-    let seq = 0;
-    addEventListener("click", (e) => {
-      if (!e.isTrusted || e.altKey || host2.ignore()) return;
-      const target = e.composedPath()[0];
-      if (!(target instanceof Element)) return;
-      const el = target.closest(CONTROL) ?? target;
-      if (lastLabelled?.field === el && e.timeStamp - lastLabelled.at < 50) return;
-      lastLabelled = el instanceof HTMLLabelElement && el.control ? { field: el.control, at: e.timeStamp } : null;
-      const base = { id: `c${++seq}`, time: performance.timeOrigin + performance.now(), url: location.href, tag: el.localName, label: labelOf(el) };
-      const tries = [];
-      const add = (node, events) => {
-        const file = node && host2.ownerFile(node);
-        if (node && file) tries.push({ el: node, file, events });
-      };
-      add(el, "click");
-      if (el instanceof HTMLLabelElement) add(el.control, "change");
-      else if (el.matches("input,select,textarea")) add(el, "change");
-      if (el.matches('button:not([type="button"]):not([type="reset"]),input[type="submit"]')) add(el.closest("form"), "submit");
-      for (let n = el.parentElement, d = 0; n && n !== document.body && d < DEPTH; n = n.parentElement, d++) add(n, "click");
-      const own = host2.ownerFile(el);
-      void (async () => {
-        let first = null;
-        for (const [i, t] of tries.entries()) {
-          const hit = await lineOf(host2, t.el, t.file, t.events);
-          if (i === 0) first = hit;
-          if (hit?.bound) return hit;
-        }
-        return first;
-      })().catch(() => null).then((hit) => {
-        record({ ...base, file: hit?.file ?? own, line: hit?.line ?? null, exact: hit?.exact ?? false, code: hit?.code ?? "", bound: hit?.bound ?? false });
-      });
-    }, true);
   }
 
   // src/content/layout.ts
@@ -914,7 +829,6 @@
     const MAX_NET = 600;
     const MAX_ERR = 200;
     const MAX_LOG = 500;
-    const MAX_ACTIVITY = 100;
     const state = {
       framework: null,
       net: /* @__PURE__ */ new Map(),
@@ -923,9 +837,7 @@
       // fingerprint → grouped error
       logs: [],
       // oldest first
-      selection: null,
-      clicks: [],
-      navs: []
+      selection: null
     };
     const pendingEval = /* @__PURE__ */ new Map();
     let evalSeq = 0;
@@ -1022,11 +934,6 @@
           state.logs.push(msg.payload);
           if (state.logs.length > MAX_LOG) state.logs.shift();
           toPanel({ evt: "log", payload: msg.payload });
-          break;
-        case "nav":
-          state.navs.push(msg.payload);
-          if (state.navs.length > MAX_ACTIVITY) state.navs.shift();
-          toPanel({ evt: "nav", payload: msg.payload });
           break;
         case "eval:done": {
           const { id, ...result } = msg.payload;
@@ -1183,8 +1090,6 @@
             net: [...state.net.values()],
             errors: [...state.errors.values()],
             logs: state.logs,
-            clicks: state.clicks,
-            navs: state.navs,
             selection: state.selection,
             picking: isPicking()
           };
@@ -1220,12 +1125,6 @@
           rpc("eval", sel?.isConnected ? sel : null, { id, code: msg.code });
           return true;
         }
-        case "clear:activity":
-          state.clicks = [];
-          state.navs = [];
-          state.logs = [];
-          reply(true);
-          return false;
         case "clear:net":
           state.net.clear();
           reply(true);
@@ -1258,20 +1157,6 @@
         }
       }
     }
-    watchClicks({
-      ownerFile: (el) => {
-        const file = rpc("owner", el);
-        return typeof file === "string" ? file : null;
-      },
-      describe: elementDesc,
-      scripts: pageScriptUrls,
-      ignore: () => isPicking()
-    }, (click) => {
-      state.clicks.push(click);
-      state.clicks.sort((a, b) => a.time - b.time);
-      if (state.clicks.length > MAX_ACTIVITY) state.clicks.shift();
-      toPanel({ evt: "click", payload: click });
-    });
     let panels = 0;
     setAltPick((el) => {
       void jumpTo(el);

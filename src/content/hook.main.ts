@@ -64,23 +64,6 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     return stack;
   };
 
-  // ───────────── page changes (router navigations) ─────────────
-  let lastUrl = location.href;
-  const noteUrl = (): void => {
-    if (location.href === lastUrl) return;
-    lastUrl = location.href;
-    emit({ type: 'nav', payload: { id: nextId(), time: now(), url: lastUrl } });
-  };
-  for (const name of ['pushState', 'replaceState'] as const) {
-    const original = History.prototype[name];
-    History.prototype[name] = function (this: History, ...args: Parameters<History['pushState']>): void {
-      original.apply(this, args);
-      try { noteUrl(); } catch { /* never throw into the page */ }
-    };
-  }
-  addEventListener('popstate', noteUrl);
-  addEventListener('hashchange', noteUrl);
-
   // ───────────── value serialization ─────────────
   const signalSym = (v: object): symbol | undefined => Object.getOwnPropertySymbols(v).find((s) => s.description === 'SIGNAL');
 

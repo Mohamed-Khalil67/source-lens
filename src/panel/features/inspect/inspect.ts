@@ -2,7 +2,7 @@
 // and layout checks, split into sub-tabs.
 import type { DomNode, LayoutCheck, Selection } from '../../../shared/messages';
 import { emit } from '../../core/bus';
-import { codeBlock, findTemplateLine, snippetHtml, templateFor } from '../../core/code';
+import { codeBlock, findTemplateLine, showLine, snippetHtml, templateFor } from '../../core/code';
 import { $, $$, $maybe, closest, copyText, esc } from '../../core/dom';
 import { fileLink } from '../../core/editor';
 import { kvList } from '../../core/format';
@@ -85,9 +85,9 @@ async function loadCode(sel: Selection): Promise<void> {
   if (!focus) return;
   // Class: the declaration around debugInfo.lineNumber.
   if (focus.file && focus.line) {
-    const html = await codeBlock(focus.file, focus.line, { before: 1, after: 8, tone: 'focus' });
+    const html = await codeBlock(focus.file, focus.line, { whole: true });
     const box = $maybe('#cls-code');
-    if (S.selection === sel && box) box.innerHTML = html;
+    if (S.selection === sel && box) { box.innerHTML = html; showLine(box); }
   }
   // Template: the element's line in the template that created it. A component
   // host element is created by its parent's template.
@@ -102,7 +102,8 @@ async function loadCode(sel: Selection): Promise<void> {
     return;
   }
   const label = `${tpl.file}:${hit.line}${hit.exact ? '' : ' (approximate)'}`;
-  box.innerHTML = snippetHtml(tpl.file, tpl.text, hit.line, { before: 2, after: 3, tone: 'focus', label });
+  box.innerHTML = snippetHtml(tpl.file, tpl.text, hit.line, { whole: true, label });
+  showLine(box);
 }
 
 // ───────────── layout sub-tab ─────────────
