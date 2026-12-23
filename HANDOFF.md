@@ -1,0 +1,69 @@
+# Handoff
+
+Where the work stands, for a new session. State as of version 0.9.1. Update or
+delete this file as things change.
+
+## Start here
+
+1. Read `AGENTS.md` (the goal and the rules), then this file.
+2. `git pull`, then `npm ci`, `npm run typecheck`, `npm test`, and
+   `npm ci --prefix tests/e2e/fixture` followed by `npm run test:e2e`.
+3. The test plan is `_bmad-output/initiative-click-to-code/test-plan.md`.
+
+## The one open problem: WebStorm on Windows
+
+The owner's panel says "Nothing answered on port 63342" with WebStorm open
+(paid version, Built-in Server set to port 63342, "Allow unsigned requests"
+ticked). It has never been confirmed working on their machine.
+
+- The HTTP link was checked against a real IntelliJ IDEA on Linux only. The
+  browser tests use a stand-in editor.
+- The extension tries the saved port, then 63342 to 63346, then falls back to
+  the `webstorm://` link (`src/shared/ide.ts`, `src/background/open.ts`).
+- Next step, in PowerShell on their PC with the project open:
+  `curl.exe -i "http://127.0.0.1:63342/api/file?file=package.json&line=1"`
+  and, if that cannot connect,
+  `netstat -ano | findstr "LISTENING" | findstr "6334"`.
+  No connection means WebStorm is not listening there. Any reply means the
+  fault is in the extension or its settings.
+- VS Code was tested for real on Linux only. The other editors' links are only
+  unit-tested.
+
+## Not checked
+
+- The side panel in a real Chrome on Windows or macOS.
+- macOS tests on GitHub often wait a long time for a runner. That is not a
+  failure; rerun if "not acquired by Runner".
+
+## What changed recently
+
+- 0.7.0: version shown in the panel header; JavaScript prompt back in Console.
+- 0.8.0: Clicks tab removed; settings are only project folder and editor; the
+  API address setting removed; more editors; whole files shown in Inspect.
+- 0.9.0: Inspect like F12: full-height element tree beside the code, draggable
+  divider, panel in its own window, a component's own template.
+- 0.9.1: the right line for look-alike elements (position and contents only
+  rule lines out, never make one certain); Alt+click on an element's edge; a
+  leak on page reload; accessibility fixes.
+
+## How the owner likes to work
+
+- Plan with BMAD, use the matching BoomAI skills, review the code, then test on
+  a real Angular app and report briefly with screenshots.
+- Changes have been committed and pushed to `main` as they were finished, with
+  no pull requests. `AGENTS.md` says to do that only when asked.
+- Bump the version in `package.json`, `package-lock.json` and
+  `static/manifest.json` with each release, so they can tell which copy Chrome
+  loaded. `dist/` is committed and must match the sources.
+- To update: `git pull`, reload the extension, refresh the app.
+
+## Checking line accuracy on a real app
+
+This found the 0.9.1 bugs. In a copy of the app, add
+`data-truth="<file>:<line>"` to every template element. Build a copy of `dist/`
+whose line matcher ignores `data-truth` (add it to the two ignored-attribute
+patterns, the ones naming `data-felens` and `style|i18n`). Alt+click every
+element and compare the line that was asked for with the mark. A wrong line is
+acceptable only if the panel said "approximate".
+
+The scripts used for this were temporary and are not in the repository.
