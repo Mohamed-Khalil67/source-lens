@@ -485,7 +485,8 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
   describe('The panel', () => {
     test('opens in a window of its own on the same tab', async () => {
       await t.open('/');
-      assert.equal(await t.panel.locator('#own-window').isVisible(), false); // this panel is pinned already
+      // This panel is in a window of its own already: the same button docks it back.
+      assert.equal(await t.panel.locator('#own-window').getAttribute('aria-label'), 'Dock back into the browser');
       // A panel as Chrome docks it: it follows the active tab.
       const docked = await t.panel.context().newPage();
       await docked.goto(t.panel.url().split('?')[0]);
@@ -494,7 +495,8 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       const [own] = await Promise.all([docked.context().waitForEvent('page'), docked.evaluate(() => document.querySelector('#own-window').click())]);
       assert.equal(new URL(own.url()).search, new URL(t.panel.url()).search);
       await own.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
-      assert.equal(await own.locator('#own-window').isVisible(), false);
+      assert.equal(await own.locator('#own-window').getAttribute('aria-label'), 'Dock back into the browser');
+      assert.equal(await docked.locator('#own-window').getAttribute('aria-label'), 'Open in its own window');
       // Settings saved in one window reach the other.
       const save = (editor) => own.evaluate((v) => { document.querySelector('#editor').value = v; document.querySelector('#settings-form').requestSubmit(); }, editor);
       const editorIn = (value) => t.until(`${value} in the docked panel`, () => docked.evaluate((v) => document.querySelector('#editor').value === v, value));

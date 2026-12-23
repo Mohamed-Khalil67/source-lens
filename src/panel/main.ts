@@ -265,10 +265,35 @@ const FIXED = OWN_WINDOW !== null || DOCKED_TAB !== null;
 // null: follow the active tab of this window. A number: stay on that tab, whichever window it is in.
 let pinned: number | null = OWN_WINDOW ?? DOCKED_TAB;
 
-// The panel in a window of its own, for room like a detached F12.
-$('#own-window').hidden = OWN_WINDOW !== null;
-$('#own-window').addEventListener('click', () => {
-  if (S.tabId != null) void chrome.windows.create({ url: `panel/index.html?tabId=${S.tabId}`, type: 'popup', width: 1200, height: 800 });
+// One panel, two forms: docked in the browser, or in a window of its own like a detached F12.
+// The same button, in the same place, moves it from one to the other and leaves only one of them.
+const MOVE_ICON = {
+  out: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 4H4v12h12v-4M12 3h5v5M17 3l-7 7"/>',
+  in: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 4H4v12h12v-4M17 3l-7 7M10 5v5h5"/>',
+};
+const moveBtn = $('#own-window');
+const moveLabel = OWN_WINDOW !== null ? 'Dock back into the browser' : 'Open in its own window';
+moveBtn.setAttribute('aria-label', moveLabel);
+moveBtn.title = moveLabel;
+$('svg', moveBtn).innerHTML = OWN_WINDOW !== null ? MOVE_ICON.in : MOVE_ICON.out;
+moveBtn.addEventListener('click', () => {
+  const tabId = S.tabId;
+  if (tabId == null) return;
+  if (OWN_WINDOW === null) {
+    // Out: the window opens, then the docked panel goes.
+    void chrome.windows.create({ url: `panel/index.html?tabId=${tabId}`, type: 'popup', width: 1200, height: 800 })
+      .then(() => chrome.sidePanel.close(DOCKED_TAB !== null ? { tabId } : { windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }))
+      .catch(() => undefined); // nothing docked to close
+    return;
+  }
+  // Back in: all in the click, since open() needs a user gesture. The window closes once the panel is there.
+  void chrome.sidePanel.setOptions({ tabId, path: `panel/index.html?tab=${tabId}`, enabled: true });
+  void chrome.tabs.update(tabId, { active: true });
+  chrome.sidePanel.open({ tabId }).then(async () => {
+    const tab = await chrome.tabs.get(tabId);
+    await chrome.windows.update(tab.windowId, { focused: true });
+    window.close();
+  }, () => undefined); // the tab is gone: keep this window
 });
 
 // ───────────── the tab list ─────────────
