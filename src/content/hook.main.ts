@@ -5,7 +5,7 @@
 import {
   IN, OUT, readPageRequest,
   type Body, type ComponentInfo, type ErrKind, type ErrPayload, type FrameworkInfo, type Header,
-  type InspectResult, type ListenerInfo, type LogLevel, type PageEvent, type PageRequest, type RenderMode, type Val,
+  type HoverInfo, type InspectResult, type ListenerInfo, type LogLevel, type PageEvent, type PageRequest, type RenderMode, type Val,
 } from '../shared/messages';
 
 // ───────────── Angular's debug API (dev builds only) ─────────────
@@ -574,6 +574,10 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     return null;
   }
 
+  const nameOf = (cmp: object): string => ngDef(cmp)?.debugInfo?.className || ctorName(cmp) || 'Component';
+  const selectorOf = (cmp: object, host: Element): string =>
+    ngDef(cmp)?.selectors?.map((s) => s.filter((x): x is string => typeof x === 'string').join('')).join(', ') || host.localName;
+
   function info(cmp: object, host: Element): ComponentInfo {
     const def = ngDef(cmp);
     const dbg = def?.debugInfo;
@@ -596,12 +600,11 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
       .filter((k) => !skip.has(k) && !k.startsWith('__') && !k.startsWith('ɵ'))
       .slice(0, 60)
       .map((k): [string, Val] => { let v: unknown; try { v = prop(cmp, k); } catch { /* ignore */ } return [k, serialize(v, 0)]; });
-    const selector = def?.selectors?.map((s) => s.filter((x): x is string => typeof x === 'string').join('')).join(', ') || host.localName;
     const enc = meta?.encapsulation ?? def?.encapsulation;
     return {
       framework: 'Angular',
-      name: dbg?.className || ctorName(cmp) || 'Component',
-      selector,
+      name: nameOf(cmp),
+      selector: selectorOf(cmp, host),
       host: describeEl(host),
       path: domPath(host),
       file: dbg?.filePath ?? null,
@@ -650,13 +653,18 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
     return { ...cachedFw, ...ssrInfo() };
   };
 
-  function inspect(el: Element, full: boolean): InspectResult | { name: string | null; selector: string | null } {
+  // The label of one element. Asked for every tree row, so no component state is read.
+  function label(el: Element): HoverInfo {
+    try {
+      const cur = hostComponentOf(el);
+      if (cur) return { name: nameOf(cur.cmp), selector: selectorOf(cur.cmp, cur.host) };
+    } catch { /* not a dev build */ }
+    return { name: null, selector: null };
+  }
+
+  function inspect(el: Element): InspectResult {
     let result: InspectResult;
     try { result = chain(el); } catch (e) { result = { chain: [], error: message(e) }; }
-    if (!full) {
-      const c = result.chain[0];
-      return { name: c?.name ?? null, selector: c?.selector ?? null };
-    }
     let isHost = false;
     try { isHost = !!window.ng?.getComponent(el); } catch { /* ignore */ }
     return { ...result, framework: framework(), element: describeEl(el), elementIsHost: isHost };
@@ -679,7 +687,8 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : typeof
           reply(cur ? ngDef(cur.cmp)?.debugInfo?.filePath ?? null : null);
           break;
         }
-        case 'inspect': case 'hover': reply(target ? inspect(target, msg.type === 'inspect') : null); break;
+        case 'inspect': reply(target ? inspect(target) : null); break;
+        case 'hover': reply(target ? label(target) : null); break;
         case 'eval':
           // Read $0 now: the bridge removes the marker attribute right after dispatch.
           if (target) window.$0 = target;

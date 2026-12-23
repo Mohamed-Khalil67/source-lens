@@ -53,6 +53,12 @@ on Linux, Windows and macOS.
 | Picked element removed | Panel keeps working | Browser |
 | Server-rendered, hydrated, zoned app | SSR badge, no zoneless badge, transfer cache listed, right lines | Manual, checked once on a copy of the fixture |
 | Template and class of a picked element | Whole file, scrolled to the line | Browser |
+| Element tree: open, close, click any child | Its template and class appear; a component also shows its own template | Browser |
+| Tree beside the code at 900 px, above it at 320 px | Both full height, nothing scrolls sideways | Browser |
+| Divider by mouse and arrow keys | Moves, keeps its place, never closes a side | Browser |
+| 400 siblings, the last one picked | Still in the tree, and a note says 200 are listed | Browser |
+| Tree by keyboard | Rows, open, close, parent; one Tab stop | Browser |
+| Panel in its own window | Same tab; settings saved in one reach the other | Browser |
 
 ## The panel and the editor
 

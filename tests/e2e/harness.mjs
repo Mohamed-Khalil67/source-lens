@@ -96,7 +96,6 @@ export async function start() {
       await panel.evaluate(() => { for (const id of ['#net-clear', '#con-clear']) document.querySelector(id).click(); });
       await until('an empty panel', () => panel.evaluate(() => !document.querySelector('#net-rows').children.length));
     };
-    // The text of each click card, oldest first.
     return { page, panel, api, opened, errors, open, until, close };
   } catch (e) {
     await close();

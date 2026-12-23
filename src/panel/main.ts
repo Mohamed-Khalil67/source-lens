@@ -83,6 +83,7 @@ function selectTab(name: TabName): void {
     tab.tabIndex = onTab ? 0 : -1;
     panel.hidden = !onTab;
   }
+  if (name === 'inspect') inspect.shown();
 }
 for (const t of TABS) $(`#tab-${t}`).addEventListener('click', () => selectTab(t));
 on('goto-tab', selectTab);
@@ -163,6 +164,11 @@ $('#settings-form').addEventListener('submit', (e) => {
     $('#saved').textContent = 'Saved';
     setTimeout(() => { $('#saved').textContent = ''; }, 1600);
   })();
+});
+
+// Another open panel saved: take its settings, so saving here doesn't undo them.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.settings) void loadSettings().then(applySiteRoot);
 });
 
 // Does the editor link actually reach the IDE? Says so instead of failing silently.
@@ -247,6 +253,13 @@ function openPort(tabId: number): void {
 
 // `index.html?tabId=123` pins the panel to one tab (debugging/testing).
 const PINNED_TAB = Number(new URLSearchParams(location.search).get('tabId')) || null;
+
+// The panel in a window of its own, for room like a detached F12.
+$('#own-window').hidden = PINNED_TAB !== null;
+$('#own-window').addEventListener('click', () => {
+  if (S.tabId != null) void chrome.windows.create({ url: `panel/index.html?tabId=${S.tabId}`, type: 'popup', width: 1200, height: 800 });
+});
+chrome.tabs.onRemoved.addListener((tabId) => { if (tabId === PINNED_TAB) window.close(); });
 
 async function connect(): Promise<void> {
   resetView();

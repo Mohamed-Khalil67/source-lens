@@ -1,6 +1,6 @@
 // Inspect tab: the picked element → its component, code, template line,
 // and layout checks, split into sub-tabs.
-import type { DomNode, LayoutCheck, Selection } from '../../../shared/messages';
+import type { LayoutCheck, Selection } from '../../../shared/messages';
 import { emit } from '../../core/bus';
 import { codeBlock, findTemplateLine, showLine, snippetHtml, templateFor } from '../../core/code';
 import { $, $$, $maybe, closest, copyText, esc } from '../../core/dom';
@@ -9,6 +9,8 @@ import { kvList } from '../../core/format';
 import { send } from '../../core/rpc';
 import { S } from '../../core/state';
 import { relatedTo } from '../console/errors';
+import { initSplit } from './split';
+import { drawTree, nodeLabel, pathOf, resetTree, reveal, treeKey, twist } from './tree';
 
 type SubTab = 'component' | 'layout';
 let subTab: SubTab = 'component';
@@ -29,7 +31,7 @@ export function ensureRoot(): void {
   });
 }
 // A fresh tab (or a reload) asks again.
-export function reset(): void { rootState = 'idle'; }
+export function reset(): void { rootState = 'idle'; resetTree(); }
 
 function waitingHtml(): string {
   if (rootState === 'failed') {
@@ -64,6 +66,7 @@ function componentHtml(sel: Selection): string {
       ${parents.map((c) => `<li><button type="button" class="cmp-parent" data-path='${esc(JSON.stringify(c.path ?? null))}'><b>${esc(c.name)}</b><span class="mono">${esc(c.file ?? c.selector)}</span></button></li>`).join('')}
     </ol>
     <section class="section"><h3>Template</h3><div id="tpl-code"><p class="note">Looking up the template…</p></div></section>
+    ${sel.elementIsHost && focus.file ? `<section class="section"><h3>${esc(focus.name)}'s own template</h3><div id="own-tpl"><p class="note">Loading source…</p></div></section>` : ''}
     <section class="section"><h3>Class</h3><div id="cls-code">${focus.file ? '<p class="note">Loading source…</p>' : '<p class="note">No source location for this component.</p>'}</div></section>
     ${focus.inputs.length ? `<section class="section"><h3>Inputs <span class="n">${focus.inputs.length}</span></h3>${kvList(focus.inputs)}</section>` : ''}
     ${focus.state.length ? `<section class="section"><h3>State <span class="n">${focus.state.length}</span></h3>${kvList(focus.state)}</section>` : ''}
@@ -88,6 +91,12 @@ async function loadCode(sel: Selection): Promise<void> {
     const html = await codeBlock(focus.file, focus.line, { whole: true });
     const box = $maybe('#cls-code');
     if (S.selection === sel && box) { box.innerHTML = html; showLine(box); }
+  }
+  // A component's element: its own template too, not only the line that places it.
+  if (sel.elementIsHost && focus.file) {
+    const own = await templateFor(focus.file);
+    const into = $maybe('#own-tpl');
+    if (S.selection === sel && into) into.innerHTML = own ? snippetHtml(own.file, own.text, 1, { whole: true, label: own.file }) : '<p class="note">Template not found in the page\'s source maps.</p>';
   }
   // Template: the element's line in the template that created it. A component
   // host element is created by its parent's template.
@@ -119,75 +128,26 @@ function layoutHtml(check: LayoutCheck | null): string {
 
 export const layoutWarnings = (): number => warningsOf(S.selection?.layout).filter((w) => w.level !== 'info').length;
 
-// ───────────── DOM hierarchy ─────────────
-let treeOpen = false; // remembered across picks while the panel is open
-// <html> down to the selected element, then its children: the whole chain is
-// walkable, so you can move up to a wrapper or down into a child without
-// re-picking on the page.
-function nodeLabel(n: DomNode): string {
-  const id = n.id ? `#${n.id}` : '';
-  const cls = n.classes.length ? `.${n.classes.slice(0, 3).join('.')}${n.classes.length > 3 ? '…' : ''}` : '';
-  return `${n.tag}${id}${cls}`;
-}
-
-function nodeBtn(n: DomNode, depth: number, kind: 'ancestor' | 'current' | 'child'): string {
-  const meta = [
-    n.component ? `<span class="n-cmp">${esc(n.component)}</span>` : '',
-    n.childCount ? `<span class="n-kids">${n.childCount}</span>` : '',
-  ].filter(Boolean).join('');
-  return `<li>
-    <button type="button" class="dom-node ${kind}" data-path="${esc(JSON.stringify(n.path))}"
-      style="--d:${depth}" ${kind === 'current' ? 'aria-current="true"' : ''}
-      title="${esc(nodeLabel(n))} — ${n.w}×${n.h}">
-      <span class="n-tag">${esc(n.tag)}</span><span class="n-name">${esc(nodeLabel(n).slice(n.tag.length))}</span>${meta}
-    </button>
-  </li>`;
-}
-
-function treeHtml(sel: Selection): string {
-  const path = sel.domPath;
-  const current = path.at(-1);
+// ───────────── the selected element, above the tree ─────────────
+function headHtml(sel: Selection): string {
+  const current = sel.domPath.at(-1);
   // No walkable path (an element inside a shadow root): still say what is selected.
   if (!current) {
-    return `<section class="dom-tree"><header class="dom-head">
-      <h3 class="n-tag">&lt;${esc(sel.element)}&gt;</h3>
-      <span class="dim">${sel.rect.w}×${sel.rect.h} · inside a shadow root, so the hierarchy can't be walked</span>
-    </header></section>`;
+    return `<span class="crumbs"><b class="cur">${esc(sel.element)}</b></span>
+      <span class="dim">inside a shadow root, so the tree can't be walked</span>`;
   }
-  const ancestors = path.slice(0, -1);
-  const kids = sel.domChildren;
-  const sibs = sel.siblingCount > 1 ? `${sel.siblingIndex + 1} of ${sel.siblingCount}` : 'only child';
-  // Collapsed, it is one line: where the element sits. Open, the whole tree to walk.
-  const crumbs = ancestors.slice(-2).map((n) => esc(nodeLabel(n)));
-  return `
-    <details class="dom-tree"${treeOpen ? ' open' : ''}>
-      <summary class="dom-sum" title="Show the element hierarchy">
-        <span class="crumbs">${crumbs.length ? `<span class="anc">${ancestors.length > 2 ? '… › ' : ''}${crumbs.join(' › ')} ›</span>` : ''}<b class="cur">${esc(nodeLabel(current))}</b></span>
-        <span class="dim">${current.w}×${current.h}</span>
-      </summary>
-      <header class="dom-head">
-        <span class="dim">${esc(sibs)}</span>
-        <span class="spacer"></span>
-        <span class="dom-keys dim" aria-hidden="true">↑ parent · ↓ child · ← → sibling</span>
-        <button type="button" class="btn tiny ghost" data-act="copy-sel" title="Copy a CSS selector for this element">Copy selector</button>
-        <span class="sr-only" role="status"></span>
-      </header>
-      <ol class="dom-list">
-        ${ancestors.map((n, i) => nodeBtn(n, i, 'ancestor')).join('')}
-        ${nodeBtn(current, ancestors.length, 'current')}
-        ${kids.map((n) => nodeBtn(n, ancestors.length + 1, 'child')).join('')}
-      </ol>
-      ${current.childCount > kids.length ? `<p class="note">Showing the first ${kids.length} of ${current.childCount} children.</p>` : ''}
-    </details>`;
+  const parents = sel.domPath.slice(0, -1);
+  const crumbs = parents.slice(-2).map((n) => esc(nodeLabel(n)));
+  return `<span class="crumbs">${crumbs.length ? `<span class="anc">${parents.length > 2 ? '… › ' : ''}${crumbs.join(' › ')} ›</span>` : ''}<b class="cur">${esc(nodeLabel(current))}</b></span>
+    <span class="dim">${current.w}×${current.h}</span>
+    <button type="button" class="btn tiny ghost" data-act="copy-sel" title="Copy a CSS selector for this element">Copy selector</button>
+    <span class="sr-only" role="status"></span>`;
 }
 
-const selectPath = (path: number[]): void => {
-  void send({ type: 'select:path', path }).then((sel) => {
-    setSelection(sel);
-    // render() rebuilt the list: put focus back on the row that is now current,
-    // so arrow keys keep walking the tree.
-    $maybe('.dom-node.current')?.focus();
-  });
+let asked = 0;
+const selectPath = (path: number[], openIt = true): void => {
+  const mine = ++asked; // holding an arrow key: only the last answer counts
+  void send({ type: 'select:path', path }).then((sel) => { if (mine === asked) setSelection(sel, openIt); });
 };
 
 // A selector good enough to paste into the console or a test.
@@ -200,28 +160,53 @@ function cssSelectorOf(sel: Selection): string {
 }
 
 // ───────────── render ─────────────
-export function render(): void {
+// The two panes stay in place and only their contents change, so the tree keeps
+// its scroll position and focus.
+function panes(root: HTMLElement): void {
+  if ($maybe('.tree-pane', root)) return;
+  root.innerHTML = `
+    <section class="tree-pane" aria-label="Page elements">
+      <header class="dom-sum"></header>
+      <ol class="dom-list" role="tree" aria-label="Page elements"></ol>
+    </section>
+    <div class="divider" role="separator" tabindex="0" aria-label="Size of the element tree" aria-valuemin="20" aria-valuemax="80"></div>
+    <div class="code-pane"></div>`;
+  root.classList.add('split');
+  initSplit(root, $('.tree-pane', root), $('.divider', root));
+}
+
+let drawn: Selection | null = null;
+let drawnHidden = false; // a hidden tab can't be scrolled to the row and line in question
+
+export function shown(): void { if (S.selection && drawnHidden) render(); }
+
+export function render(openIt = true): void {
   const root = $('#inspect');
   const sel = S.selection;
-  if (!sel) { root.innerHTML = waitingHtml(); ensureRoot(); emit('counts'); return; }
+  if (!sel) { root.classList.remove('split'); root.innerHTML = waitingHtml(); ensureRoot(); emit('counts'); return; }
+  panes(root);
   const warnN = warningsOf(sel.layout).length;
   const tabs: [SubTab, string][] = [['component', 'Component'], ['layout', `Layout${warnN ? ` <span class="n warn">${warnN}</span>` : ''}`]];
-  root.innerHTML = `
-    ${treeHtml(sel)}
+  $('.dom-sum', root).innerHTML = headHtml(sel);
+  $('.code-pane', root).innerHTML = `
     <div class="seg" role="tablist" aria-label="Inspect views">
       ${tabs.map(([k, label]) => `<button type="button" role="tab" data-sub="${k}" aria-selected="${k === subTab}">${label}</button>`).join('')}
     </div>
     <div class="sub-body" role="tabpanel">
       ${subTab === 'component' ? componentHtml(sel) : layoutHtml(sel.layout)}
     </div>`;
+  if (drawn !== sel) { drawn = sel; $('.code-pane', root).scrollTop = 0; }
+  drawnHidden = !root.checkVisibility();
+  drawTree();
+  void reveal(sel, openIt);
   if (subTab === 'component') void loadCode(sel);
   emit('counts');
 }
 
 export function showLayout(): void { subTab = 'layout'; render(); }
 
-const setSelection = (sel: Selection | null | undefined): void => {
-  if (sel) { S.selection = sel; render(); }
+const setSelection = (sel: Selection | null | undefined, openIt = true): void => {
+  if (sel) { S.selection = sel; render(openIt); }
 };
 
 export function init(startPick: () => void): void {
@@ -229,10 +214,9 @@ export function init(startPick: () => void): void {
   root.addEventListener('click', (e) => {
     const sub = closest(e, '[data-sub]')?.dataset.sub;
     if (isSubTab(sub)) { subTab = sub; render(); return; }
-    const node = closest(e, '[data-path]');
-    if (node) {
-      const raw: unknown = JSON.parse(node.dataset.path ?? 'null');
-      if (Array.isArray(raw) && raw.every((x) => typeof x === 'number')) selectPath(raw);
+    const path = pathOf(closest(e, '[data-path]'));
+    if (path) {
+      if (closest(e, '.dom-twist')) void twist(path); else selectPath(path);
       return;
     }
     const act = closest<HTMLElement>(e, '[data-act]');
@@ -242,7 +226,7 @@ export function init(startPick: () => void): void {
       case 'goto-errors': emit('goto-errors'); break;
     }
   });
-  // Arrow keys: between the sub-tabs, and through the hierarchy.
+  // Arrow keys: between the sub-tabs, and through the tree.
   root.addEventListener('keydown', (e) => {
     const tab = closest(e, '[data-sub]');
     if (tab && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -255,28 +239,6 @@ export function init(startPick: () => void): void {
       $maybe(`[data-sub="${subTab}"]`)?.focus();
       return;
     }
-    const sel = S.selection;
-    if (!sel || !closest(e, '.dom-tree')) return;
-    const path = sel.domPath.at(-1)?.path;
-    if (!path) return;
-    const i = path.at(-1);
-    const next = ((): number[] | null => {
-      switch (e.key) {
-        case 'ArrowUp': return path.length ? path.slice(0, -1) : null;
-        case 'ArrowDown': return sel.domChildren[0]?.path ?? null;
-        case 'ArrowLeft': return i != null && i > 0 ? [...path.slice(0, -1), i - 1] : null;
-        case 'ArrowRight': return i != null && i < sel.siblingCount - 1 ? [...path.slice(0, -1), i + 1] : null;
-        default: return null;
-      }
-    })();
-    if (!next) return;
-    e.preventDefault();
-    selectPath(next);
+    treeKey(e, selectPath);
   });
-  // <details> fires toggle on itself only, so listen in the capture phase.
-  root.addEventListener('toggle', (e) => {
-    if (e.target instanceof HTMLDetailsElement && e.target.matches('.dom-tree')) treeOpen = e.target.open;
-  }, true);
-  // Keep the focused row in view after a move.
-  root.addEventListener('focusin', (e) => { closest(e, '.dom-node')?.scrollIntoView({ block: 'nearest' }); });
 }

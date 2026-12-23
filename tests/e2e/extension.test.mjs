@@ -283,7 +283,7 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       assert.match(await textOf('#inspect'), /z-index: 5 has no effect/);
       await click('#inspect [data-sub="component"]');
       await t.page.evaluate(() => document.querySelector('#search').remove());
-      await click('.dom-node.ancestor'); // walking on from it still works
+      await click('.dom-node[data-path="[]"]'); // walking on from it still works
       await t.until('the ancestor', async () => /^html/.test(await textOf('.dom-sum .cur')));
       // The whole of both files, with the line in question in view.
       await t.page.locator('h2').click({ modifiers: ['Alt'] });
@@ -297,9 +297,204 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
         return lines[0].querySelector('.no').textContent === '1' && lines.length > 10 && hit.top >= box.top && hit.bottom <= box.bottom;
       }));
     });
+
+    describe('the element tree', () => {
+      const tags = () => t.panel.evaluate(() => [...document.querySelectorAll('.dom-node .n-tag')].map((e) => e.textContent));
+      const card = '.dom-node[title^="app-product-card"]';
+      const current = () => textOf('.dom-sum .cur');
+      const box = (selector) => t.panel.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), selector);
+      const pickHeading = async () => {
+        await t.page.locator('h2').click({ modifiers: ['Alt'] });
+        await click('#tab-inspect');
+        // The siblings of the picked element are there, not only the way to it.
+        await t.until('the siblings', async () => (await tags()).includes('app-product-card') && /^h2/.test(await current()));
+      };
+
+      test('opens and closes like a file tree, and any child can be clicked', async () => {
+        await t.open('/');
+        await pickHeading();
+        // Only the app: not the highlight Source Lens draws on the page.
+        assert.deepEqual(await t.panel.evaluate(() => [...document.querySelectorAll('.dom-node[aria-level="2"] .n-tag')].map((e) => e.textContent)), ['head', 'body']);
+        const before = (await tags()).length;
+        const code = await textOf('.code-pane');
+        await click(`${card} .dom-twist`);
+        await t.until('its children', async () => (await tags()).length > before);
+        assert.match(await current(), /^h2/);
+        assert.equal(await textOf('.code-pane'), code);
+        await click(`${card} .dom-twist`);
+        await t.until('them closed', async () => (await tags()).length === before);
+        await click(card);
+        await t.until("the card's own template", async () => /\(click\)/.test(await textOf('#own-tpl')));
+        assert.ok((await tags()).length > before, 'choosing a row opens it');
+      });
+
+      test('a row whose element is gone keeps the selection', async () => {
+        await t.open('/');
+        await pickHeading();
+        await t.page.evaluate(() => document.querySelectorAll('app-product-card').forEach((e) => e.remove()));
+        await t.panel.locator(card).last().evaluate((e) => e.click());
+        await new Promise((r) => setTimeout(r, 400));
+        assert.match(await current(), /^h2/);
+      });
+
+      test('stands beside the code at full height, or above it in a narrow panel', async () => {
+        const size = t.panel.viewportSize();
+        await t.open('/');
+        await pickHeading();
+        await t.panel.setViewportSize({ width: 900, height: 700 });
+        let [tree, code] = [await box('.tree-pane'), await box('.code-pane')];
+        assert.ok(tree.right <= code.left && tree.top === code.top, 'side by side');
+        assert.equal(Math.round(tree.bottom), 700);
+        assert.equal(Math.round(code.bottom), 700);
+        assert.equal(await t.panel.evaluate(() => getComputedStyle(document.querySelector('.divider')).cursor), 'col-resize');
+        await t.until('a divider between columns', () => t.panel.evaluate(() => document.querySelector('.divider').ariaOrientation === 'vertical'));
+
+        await t.panel.setViewportSize({ width: 320, height: 700 });
+        [tree, code] = [await box('.tree-pane'), await box('.code-pane')];
+        assert.ok(tree.bottom <= code.top && tree.height > 200, 'one above the other');
+        assert.equal(Math.round(code.bottom), 700);
+        assert.deepEqual(await t.panel.evaluate(() => ['.panels', '.tree-pane', '.dom-list', '.code-pane'].filter((s) => { const e = document.querySelector(s); return e.scrollWidth > e.clientWidth; })), []);
+        await t.panel.setViewportSize(size);
+      });
+
+      test('the divider moves by mouse and keyboard, and stays where it was put', async () => {
+        const size = t.panel.viewportSize();
+        await t.open('/');
+        await pickHeading();
+        await t.panel.bringToFront();
+        await t.panel.setViewportSize({ width: 1000, height: 700 });
+        const at = await box('.divider');
+        await t.panel.mouse.move(at.x + 2, 400);
+        await t.panel.mouse.down();
+        await t.panel.mouse.move(600, 400, { steps: 4 });
+        await t.panel.mouse.up();
+        assert.ok(Math.abs((await box('.divider')).x - 600) < 8);
+        await t.panel.locator('.divider').press('ArrowLeft');
+        assert.ok(Math.abs((await box('.divider')).x - 550) < 12);
+        await click(card);
+        await t.until('the card', async () => /^app-product-card/.test(await current()));
+        assert.ok(Math.abs((await box('.divider')).x - 550) < 12);
+        for (let i = 0; i < 20; i++) await t.panel.locator('.divider').press('ArrowLeft');
+        assert.ok((await box('.tree-pane')).width >= 190, 'never closes completely');
+        await t.panel.evaluate(() => { localStorage.removeItem('inspect:split'); document.querySelector('#inspect').style.removeProperty('--split'); });
+        await t.panel.setViewportSize(size);
+        await t.page.bringToFront();
+      });
+
+      test('an element past the listing limit is still in the tree', async () => {
+        await t.open('/');
+        await t.page.evaluate(() => {
+          const list = document.createElement('div');
+          list.id = 'many';
+          for (let i = 0; i < 400; i++) list.append(Object.assign(document.createElement('p'), { id: `row-${i}`, textContent: `row ${i}` }));
+          document.querySelector('app-root').append(list);
+        });
+        await t.page.locator('#row-399').click({ modifiers: ['Alt'] });
+        await t.until('the listed rows', async () => /Showing the first 200 of 400/.test(await textOf('.dom-list')));
+        assert.match(await textOf('.dom-node[aria-selected="true"]'), /row-399/);
+        // Choosing another row leaves the tree where it was scrolled to.
+        const top = () => t.panel.evaluate(() => document.querySelector('.dom-list').scrollTop);
+        await t.panel.evaluate(() => { const l = document.querySelector('.dom-list'); l.scrollTop = l.scrollHeight / 2; });
+        const was = await top();
+        await t.panel.evaluate(() => {
+          const l = document.querySelector('.dom-list').getBoundingClientRect();
+          document.elementFromPoint(l.left + 60, l.top + l.height / 2).closest('.dom-node').click();
+        });
+        await t.until('that row', async () => /#row-/.test(await current()) && !/row-399/.test(await current()));
+        await new Promise((r) => setTimeout(r, 400));
+        assert.equal(await top(), was);
+      });
+
+      test('a new selection starts at the top of its code', async () => {
+        const size = t.panel.viewportSize();
+        await t.open('/');
+        await pickHeading();
+        await t.panel.setViewportSize({ width: 900, height: 300 });
+        await click(card);
+        await t.until("the card's own template", async () => /\(click\)/.test(await textOf('#own-tpl')));
+        const top = () => t.panel.evaluate(() => document.querySelector('.code-pane').scrollTop);
+        await t.panel.evaluate(() => { document.querySelector('.code-pane').scrollTop = 9999; });
+        assert.ok(await top() > 100);
+        await click('.dom-node[title^="ng-component"]');
+        await t.until('the list', async () => /^ng-component/.test(await current()));
+        assert.equal(await top(), 0);
+        await t.panel.setViewportSize(size);
+      });
+
+      test('a reopened panel shows the selected row', async () => {
+        await t.open('/');
+        await t.page.evaluate(() => {
+          for (let i = 0; i < 150; i++) document.querySelector('app-root').append(Object.assign(document.createElement('p'), { id: `far-${i}`, textContent: i }));
+        });
+        await t.page.locator('#far-140').click({ modifiers: ['Alt'] });
+        await t.until('the row', async () => /far-140/.test(await current()));
+        await t.panel.reload();
+        await t.until('the tree behind the Console tab', async () => /far-140/.test(await current()));
+        await click('#tab-inspect');
+        await t.until('the row in view', async () => {
+          const [row, list] = [await box('.dom-node[aria-selected="true"]'), await box('.dom-list')];
+          return row.top >= list.top && row.bottom <= list.bottom;
+        });
+      });
+
+      test('works by keyboard, with one Tab stop', async () => {
+        await t.open('/');
+        await pickHeading();
+        await t.panel.bringToFront();
+        const stops = () => t.panel.evaluate(() => [...document.querySelectorAll('.dom-node[tabindex="0"]')].map((e) => e.getAttribute('aria-selected')));
+        assert.deepEqual(await stops(), ['true']);
+        const focused = () => t.panel.evaluate(() => document.activeElement.title);
+        const press = (key) => t.panel.keyboard.press(key);
+        await t.panel.locator('.dom-node[tabindex="0"]').focus();
+        const from = await focused();
+        await press('ArrowDown');
+        const down = await focused();
+        assert.notEqual(down, from);
+        await t.until('the row below selected', async () => down.startsWith(await current()));
+        await press('ArrowUp');
+        await t.until('back up', async () => /^h2/.test(await current()));
+        assert.equal(await focused(), from);
+        await press('ArrowLeft'); // a row with nothing open goes to its parent
+        const parent = await focused();
+        assert.notEqual(parent, from);
+        const open = () => t.panel.evaluate(() => document.activeElement.getAttribute('aria-expanded'));
+        assert.equal(await open(), 'true');
+        await press('ArrowLeft');
+        await t.until('it closed', async () => await open() === 'false');
+        await press('ArrowRight');
+        await t.until('it open', async () => await open() === 'true');
+        assert.equal(await focused(), parent);
+        assert.equal((await stops()).length, 1);
+        await t.page.bringToFront();
+      });
+    });
   });
 
   describe('The panel', () => {
+    test('opens in a window of its own on the same tab', async () => {
+      await t.open('/');
+      assert.equal(await t.panel.locator('#own-window').isVisible(), false); // this panel is pinned already
+      // A panel as Chrome docks it: it follows the active tab.
+      const docked = await t.panel.context().newPage();
+      await docked.goto(t.panel.url().split('?')[0]);
+      await t.page.bringToFront();
+      await docked.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
+      const [own] = await Promise.all([docked.context().waitForEvent('page'), docked.evaluate(() => document.querySelector('#own-window').click())]);
+      assert.equal(new URL(own.url()).search, new URL(t.panel.url()).search);
+      await own.locator('#fw', { hasText: 'Angular' }).waitFor({ state: 'attached' });
+      assert.equal(await own.locator('#own-window').isVisible(), false);
+      // Settings saved in one window reach the other.
+      const save = (editor) => own.evaluate((v) => { document.querySelector('#editor').value = v; document.querySelector('#settings-form').requestSubmit(); }, editor);
+      const editorIn = (value) => t.until(`${value} in the docked panel`, () => docked.evaluate((v) => document.querySelector('#editor').value === v, value));
+      await save('vscode');
+      await editorIn('vscode');
+      await save('webstorm');
+      await editorIn('webstorm');
+      await own.close();
+      await docked.close();
+      await t.page.bringToFront();
+    });
+
     test('file links in the panel open their file and line', async () => {
       await t.open('/', { loggedIn: true });
       await add().click();

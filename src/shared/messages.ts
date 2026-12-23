@@ -136,11 +136,8 @@ export interface Selection {
   element: string;
   elementIsHost: boolean;
   desc: ElementDesc;
-  // <html> → … → the selected element (last), then what sits under and beside it.
+  // <html> → … → the selected element (last).
   domPath: DomNode[];
-  domChildren: DomNode[];
-  siblingIndex: number;
-  siblingCount: number;
   framework: FrameworkInfo | null;
   chain: ComponentInfo[];
   listeners: ListenerInfo[];
@@ -253,6 +250,7 @@ export interface PanelRpc {
   'clear:net': { req: { type: 'clear:net' }; res: boolean };
   'clear:errors': { req: { type: 'clear:errors' }; res: boolean };
   'clear:logs': { req: { type: 'clear:logs' }; res: boolean };
+  'dom:children': { req: { type: 'dom:children'; path: number[] }; res: DomNode[] };
   'select:path': { req: { type: 'select:path'; path: number[] }; res: Selection | null };
   // The app's root element: what the Inspect tab shows before anything is picked.
   'select:root': { req: { type: 'select:root' }; res: Selection | null };

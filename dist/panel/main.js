@@ -361,8 +361,8 @@ function jsonTree(value, key = null, depth = 0) {
   if (typeof value === "object") {
     const entries = Array.isArray(value) ? value.map((v, i) => [i, v]) : Object.entries(value);
     const preview = Array.isArray(value) ? `Array(${entries.length})` : `{${entries.slice(0, 3).map(([k]) => esc(k)).join(", ")}${entries.length > 3 ? ", \u2026" : ""}}`;
-    const shown = entries.slice(0, 200);
-    return `<details class="j-node" ${depth < 1 ? "open" : ""}><summary>${label}<span class="v-other">${preview}</span></summary>${shown.map(([k, v]) => jsonTree(v, k, depth + 1)).join("")}${entries.length > shown.length ? `<div class="j-row v-null">\u2026 ${entries.length - shown.length} more</div>` : ""}</details>`;
+    const shown2 = entries.slice(0, 200);
+    return `<details class="j-node" ${depth < 1 ? "open" : ""}><summary>${label}<span class="v-other">${preview}</span></summary>${shown2.map(([k, v]) => jsonTree(v, k, depth + 1)).join("")}${entries.length > shown2.length ? `<div class="j-row v-null">\u2026 ${entries.length - shown2.length} more</div>` : ""}</details>`;
   }
   const cls = typeof value === "string" ? "v-str" : typeof value === "number" ? "v-num" : "v-bool";
   const text2 = typeof value === "string" ? `"${value.length > 300 ? `${value.slice(0, 300)}\u2026` : value}"` : String(value);
@@ -897,6 +897,165 @@ function init(handlers) {
   });
 }
 
+// src/panel/features/inspect/split.ts
+var KEY = "inspect:split";
+function initSplit(root, tree, divider) {
+  const sideBySide = () => divider.offsetHeight > divider.offsetWidth;
+  const share = () => Math.round(sideBySide() ? tree.offsetWidth / root.offsetWidth * 100 : tree.offsetHeight / root.offsetHeight * 100);
+  const describe = () => {
+    if (!root.offsetWidth) return;
+    divider.setAttribute("aria-orientation", sideBySide() ? "vertical" : "horizontal");
+    divider.setAttribute("aria-valuenow", String(share()));
+  };
+  const set = (percent) => {
+    const p = Math.min(80, Math.max(20, percent));
+    root.style.setProperty("--split", `${p}%`);
+    localStorage.setItem(KEY, String(p));
+    describe();
+  };
+  const saved = Number(localStorage.getItem(KEY));
+  if (saved) set(saved);
+  new ResizeObserver(describe).observe(tree);
+  divider.addEventListener("pointerdown", (e) => {
+    divider.setPointerCapture(e.pointerId);
+  });
+  divider.addEventListener("pointermove", (e) => {
+    if (!divider.hasPointerCapture(e.pointerId)) return;
+    const r = root.getBoundingClientRect();
+    set(sideBySide() ? (e.clientX - r.left) / r.width * 100 : (e.clientY - r.top) / r.height * 100);
+  });
+  divider.addEventListener("keydown", (e) => {
+    const step2 = { ArrowLeft: -5, ArrowUp: -5, ArrowRight: 5, ArrowDown: 5 }[e.key];
+    if (!step2) return;
+    e.preventDefault();
+    set(share() + step2);
+  });
+}
+
+// src/panel/features/inspect/tree.ts
+var opened = /* @__PURE__ */ new Set();
+var kidsOf = /* @__PURE__ */ new Map();
+var revealed = null;
+var keyOf = (path) => path.join(".");
+function resetTree() {
+  opened.clear();
+  kidsOf.clear();
+  revealed = null;
+}
+function nodeLabel(n) {
+  const id = n.id ? `#${n.id}` : "";
+  const cls = n.classes.length ? `.${n.classes.slice(0, 3).join(".")}${n.classes.length > 3 ? "\u2026" : ""}` : "";
+  return `${n.tag}${id}${cls}`;
+}
+function pathOf(el) {
+  const raw = JSON.parse(el?.dataset.path ?? "null");
+  return Array.isArray(raw) && raw.every((x) => typeof x === "number") ? raw : null;
+}
+function childrenOf(n, sel) {
+  const depth = n.path.length;
+  const onPath = sel.domPath[depth] && keyOf(sel.domPath[depth].path) === keyOf(n.path);
+  const next = onPath ? sel.domPath[depth + 1] : void 0;
+  const kids = kidsOf.get(keyOf(n.path));
+  if (!next) return kids;
+  return kids?.some((k) => keyOf(k.path) === keyOf(next.path)) ? kids : [...kids ?? [], next];
+}
+function branchHtml(n, sel) {
+  const key = keyOf(n.path);
+  const kids = opened.has(key) ? childrenOf(n, sel) : void 0;
+  const read = kidsOf.get(key)?.length ?? 0;
+  const more = kids && read && n.childCount > read ? `<li role="none" class="note" style="--d:${n.path.length + 1}">Showing the first ${read} of ${n.childCount}.</li>` : "";
+  return rowHtml(n, sel, !!kids) + (kids ?? []).map((c) => branchHtml(c, sel)).join("") + more;
+}
+function rowHtml(n, sel, open) {
+  const current = sel.domPath.at(-1);
+  const selected = !!current && keyOf(current.path) === keyOf(n.path);
+  return `<li role="treeitem" class="dom-node" tabindex="-1" style="--d:${n.path.length}" data-path="${esc(JSON.stringify(n.path))}"
+    aria-level="${n.path.length + 1}" aria-selected="${selected}"${n.childCount ? ` aria-expanded="${open}"` : ""}
+    title="${esc(nodeLabel(n))} \u2014 ${n.w}\xD7${n.h}">
+    <span class="dom-twist" aria-hidden="true"></span>
+    <span class="n-tag">${esc(n.tag)}</span><span class="n-name">${esc(nodeLabel(n).slice(n.tag.length))}</span>
+    ${n.component ? `<span class="n-cmp">${esc(n.component)}</span>` : ""}
+    ${n.childCount ? `<span class="n-kids">${n.childCount}</span>` : ""}
+  </li>`;
+}
+var rowAt = (path) => path ? $maybe(`.dom-node[data-path="${path}"]`) : null;
+function drawTree() {
+  const sel = S.selection;
+  const list2 = $maybe(".dom-list");
+  if (!sel || !list2) return;
+  const root = sel.domPath[0];
+  const focused = document.activeElement?.closest(".dom-node")?.dataset.path;
+  const at = list2.scrollTop;
+  list2.innerHTML = root ? branchHtml(root, sel) : "";
+  list2.scrollTop = at;
+  const stop = sel.domPath.map((n) => rowAt(JSON.stringify(n.path))).findLast((r) => r !== null);
+  if (stop) stop.tabIndex = 0;
+  if (focused) (rowAt(focused) ?? stop)?.focus({ preventScroll: true });
+}
+async function readChildren(path) {
+  const list2 = await send({ type: "dom:children", path });
+  if (list2) kidsOf.set(keyOf(path), list2);
+}
+async function reveal(sel, openIt) {
+  if (revealed === sel) return;
+  revealed = $maybe(".dom-list")?.checkVisibility() ? sel : null;
+  for (const n of openIt ? sel.domPath : sel.domPath.slice(0, -1)) opened.add(keyOf(n.path));
+  await Promise.all([...opened].map((k) => readChildren(k ? k.split(".").map(Number) : [])));
+  if (S.selection !== sel) return;
+  drawTree();
+  rowAt(JSON.stringify(sel.domPath.at(-1)?.path))?.scrollIntoView({ block: "nearest" });
+}
+async function twist(path) {
+  const key = keyOf(path);
+  if (!opened.delete(key)) {
+    await readChildren(path);
+    if (kidsOf.has(key)) opened.add(key);
+  }
+  drawTree();
+}
+function treeKey(e, select) {
+  const row = closest(e, ".dom-node");
+  const path = pathOf(row);
+  if (!row || !path || e.altKey || e.ctrlKey || e.metaKey) return;
+  const rows2 = $$(".dom-node");
+  const i = rows2.indexOf(row);
+  const open = row.getAttribute("aria-expanded");
+  let to;
+  switch (e.key) {
+    case "ArrowDown":
+      to = rows2[i + 1];
+      break;
+    case "ArrowUp":
+      to = rows2[i - 1];
+      break;
+    case "Home":
+      to = rows2[0];
+      break;
+    case "End":
+      to = rows2.at(-1);
+      break;
+    case "ArrowRight":
+      if (open === "false") void twist(path);
+      else if (open) to = rows2[i + 1];
+      break;
+    case "ArrowLeft":
+      if (open === "true") void twist(path);
+      else if (path.length) to = rowAt(JSON.stringify(path.slice(0, -1)));
+      break;
+    case "Enter":
+    case " ":
+      to = row;
+      break;
+    default:
+      return;
+  }
+  e.preventDefault();
+  const next = pathOf(to);
+  if (!to || !next) return;
+  to.focus();
+  select(next, false);
+}
+
 // src/panel/features/inspect/inspect.ts
 var subTab = "component";
 var isSubTab = (s) => s === "component" || s === "layout";
@@ -912,6 +1071,7 @@ function ensureRoot() {
 }
 function reset() {
   rootState = "idle";
+  resetTree();
 }
 function waitingHtml() {
   if (rootState === "failed") {
@@ -944,6 +1104,7 @@ function componentHtml(sel) {
       ${parents.map((c) => `<li><button type="button" class="cmp-parent" data-path='${esc(JSON.stringify(c.path ?? null))}'><b>${esc(c.name)}</b><span class="mono">${esc(c.file ?? c.selector)}</span></button></li>`).join("")}
     </ol>
     <section class="section"><h3>Template</h3><div id="tpl-code"><p class="note">Looking up the template\u2026</p></div></section>
+    ${sel.elementIsHost && focus.file ? `<section class="section"><h3>${esc(focus.name)}'s own template</h3><div id="own-tpl"><p class="note">Loading source\u2026</p></div></section>` : ""}
     <section class="section"><h3>Class</h3><div id="cls-code">${focus.file ? '<p class="note">Loading source\u2026</p>' : '<p class="note">No source location for this component.</p>'}</div></section>
     ${focus.inputs.length ? `<section class="section"><h3>Inputs <span class="n">${focus.inputs.length}</span></h3>${kvList(focus.inputs)}</section>` : ""}
     ${focus.state.length ? `<section class="section"><h3>State <span class="n">${focus.state.length}</span></h3>${kvList(focus.state)}</section>` : ""}
@@ -967,6 +1128,11 @@ async function loadCode(sel) {
       box2.innerHTML = html;
       showLine(box2);
     }
+  }
+  if (sel.elementIsHost && focus.file) {
+    const own = await templateFor2(focus.file);
+    const into = $maybe("#own-tpl");
+    if (S.selection === sel && into) into.innerHTML = own ? snippetHtml(own.file, own.text, 1, { whole: true, label: own.file }) : `<p class="note">Template not found in the page's source maps.</p>`;
   }
   const owner = sel.elementIsHost ? parent : focus;
   const tpl = owner?.file ? await templateFor2(owner.file) : null;
@@ -992,63 +1158,24 @@ function layoutHtml(check) {
   return list2.length ? `<ul class="problems">${list2.map((w) => `<li class="problem ${esc(w.level)}"><strong>${esc(w.text)}</strong><span>${esc(w.hint)}</span></li>`).join("")}</ul>` : '<p class="all-good">No layout problems found on this element.</p>';
 }
 var layoutWarnings = () => warningsOf(S.selection?.layout).filter((w) => w.level !== "info").length;
-var treeOpen = false;
-function nodeLabel(n) {
-  const id = n.id ? `#${n.id}` : "";
-  const cls = n.classes.length ? `.${n.classes.slice(0, 3).join(".")}${n.classes.length > 3 ? "\u2026" : ""}` : "";
-  return `${n.tag}${id}${cls}`;
-}
-function nodeBtn(n, depth, kind) {
-  const meta = [
-    n.component ? `<span class="n-cmp">${esc(n.component)}</span>` : "",
-    n.childCount ? `<span class="n-kids">${n.childCount}</span>` : ""
-  ].filter(Boolean).join("");
-  return `<li>
-    <button type="button" class="dom-node ${kind}" data-path="${esc(JSON.stringify(n.path))}"
-      style="--d:${depth}" ${kind === "current" ? 'aria-current="true"' : ""}
-      title="${esc(nodeLabel(n))} \u2014 ${n.w}\xD7${n.h}">
-      <span class="n-tag">${esc(n.tag)}</span><span class="n-name">${esc(nodeLabel(n).slice(n.tag.length))}</span>${meta}
-    </button>
-  </li>`;
-}
-function treeHtml(sel) {
-  const path = sel.domPath;
-  const current = path.at(-1);
+function headHtml(sel) {
+  const current = sel.domPath.at(-1);
   if (!current) {
-    return `<section class="dom-tree"><header class="dom-head">
-      <h3 class="n-tag">&lt;${esc(sel.element)}&gt;</h3>
-      <span class="dim">${sel.rect.w}\xD7${sel.rect.h} \xB7 inside a shadow root, so the hierarchy can't be walked</span>
-    </header></section>`;
+    return `<span class="crumbs"><b class="cur">${esc(sel.element)}</b></span>
+      <span class="dim">inside a shadow root, so the tree can't be walked</span>`;
   }
-  const ancestors = path.slice(0, -1);
-  const kids = sel.domChildren;
-  const sibs = sel.siblingCount > 1 ? `${sel.siblingIndex + 1} of ${sel.siblingCount}` : "only child";
-  const crumbs = ancestors.slice(-2).map((n) => esc(nodeLabel(n)));
-  return `
-    <details class="dom-tree"${treeOpen ? " open" : ""}>
-      <summary class="dom-sum" title="Show the element hierarchy">
-        <span class="crumbs">${crumbs.length ? `<span class="anc">${ancestors.length > 2 ? "\u2026 \u203A " : ""}${crumbs.join(" \u203A ")} \u203A</span>` : ""}<b class="cur">${esc(nodeLabel(current))}</b></span>
-        <span class="dim">${current.w}\xD7${current.h}</span>
-      </summary>
-      <header class="dom-head">
-        <span class="dim">${esc(sibs)}</span>
-        <span class="spacer"></span>
-        <span class="dom-keys dim" aria-hidden="true">\u2191 parent \xB7 \u2193 child \xB7 \u2190 \u2192 sibling</span>
-        <button type="button" class="btn tiny ghost" data-act="copy-sel" title="Copy a CSS selector for this element">Copy selector</button>
-        <span class="sr-only" role="status"></span>
-      </header>
-      <ol class="dom-list">
-        ${ancestors.map((n, i) => nodeBtn(n, i, "ancestor")).join("")}
-        ${nodeBtn(current, ancestors.length, "current")}
-        ${kids.map((n) => nodeBtn(n, ancestors.length + 1, "child")).join("")}
-      </ol>
-      ${current.childCount > kids.length ? `<p class="note">Showing the first ${kids.length} of ${current.childCount} children.</p>` : ""}
-    </details>`;
+  const parents = sel.domPath.slice(0, -1);
+  const crumbs = parents.slice(-2).map((n) => esc(nodeLabel(n)));
+  return `<span class="crumbs">${crumbs.length ? `<span class="anc">${parents.length > 2 ? "\u2026 \u203A " : ""}${crumbs.join(" \u203A ")} \u203A</span>` : ""}<b class="cur">${esc(nodeLabel(current))}</b></span>
+    <span class="dim">${current.w}\xD7${current.h}</span>
+    <button type="button" class="btn tiny ghost" data-act="copy-sel" title="Copy a CSS selector for this element">Copy selector</button>
+    <span class="sr-only" role="status"></span>`;
 }
-var selectPath = (path) => {
+var asked = 0;
+var selectPath = (path, openIt = true) => {
+  const mine = ++asked;
   void send({ type: "select:path", path }).then((sel) => {
-    setSelection(sel);
-    $maybe(".dom-node.current")?.focus();
+    if (mine === asked) setSelection(sel, openIt);
   });
 };
 function cssSelectorOf(sel) {
@@ -1058,25 +1185,51 @@ function cssSelectorOf(sel) {
     return `${n.tag}${cls}`;
   }).join(" > ");
 }
-function render() {
+function panes(root) {
+  if ($maybe(".tree-pane", root)) return;
+  root.innerHTML = `
+    <section class="tree-pane" aria-label="Page elements">
+      <header class="dom-sum"></header>
+      <ol class="dom-list" role="tree" aria-label="Page elements"></ol>
+    </section>
+    <div class="divider" role="separator" tabindex="0" aria-label="Size of the element tree" aria-valuemin="20" aria-valuemax="80"></div>
+    <div class="code-pane"></div>`;
+  root.classList.add("split");
+  initSplit(root, $(".tree-pane", root), $(".divider", root));
+}
+var drawn = null;
+var drawnHidden = false;
+function shown() {
+  if (S.selection && drawnHidden) render();
+}
+function render(openIt = true) {
   const root = $("#inspect");
   const sel = S.selection;
   if (!sel) {
+    root.classList.remove("split");
     root.innerHTML = waitingHtml();
     ensureRoot();
     emit("counts");
     return;
   }
+  panes(root);
   const warnN = warningsOf(sel.layout).length;
   const tabs = [["component", "Component"], ["layout", `Layout${warnN ? ` <span class="n warn">${warnN}</span>` : ""}`]];
-  root.innerHTML = `
-    ${treeHtml(sel)}
+  $(".dom-sum", root).innerHTML = headHtml(sel);
+  $(".code-pane", root).innerHTML = `
     <div class="seg" role="tablist" aria-label="Inspect views">
       ${tabs.map(([k, label]) => `<button type="button" role="tab" data-sub="${k}" aria-selected="${k === subTab}">${label}</button>`).join("")}
     </div>
     <div class="sub-body" role="tabpanel">
       ${subTab === "component" ? componentHtml(sel) : layoutHtml(sel.layout)}
     </div>`;
+  if (drawn !== sel) {
+    drawn = sel;
+    $(".code-pane", root).scrollTop = 0;
+  }
+  drawnHidden = !root.checkVisibility();
+  drawTree();
+  void reveal(sel, openIt);
   if (subTab === "component") void loadCode(sel);
   emit("counts");
 }
@@ -1084,10 +1237,10 @@ function showLayout() {
   subTab = "layout";
   render();
 }
-var setSelection = (sel) => {
+var setSelection = (sel, openIt = true) => {
   if (sel) {
     S.selection = sel;
-    render();
+    render(openIt);
   }
 };
 function init2(startPick2) {
@@ -1099,10 +1252,10 @@ function init2(startPick2) {
       render();
       return;
     }
-    const node = closest(e, "[data-path]");
-    if (node) {
-      const raw = JSON.parse(node.dataset.path ?? "null");
-      if (Array.isArray(raw) && raw.every((x) => typeof x === "number")) selectPath(raw);
+    const path = pathOf(closest(e, "[data-path]"));
+    if (path) {
+      if (closest(e, ".dom-twist")) void twist(path);
+      else selectPath(path);
       return;
     }
     const act = closest(e, "[data-act]");
@@ -1122,42 +1275,15 @@ function init2(startPick2) {
     const tab = closest(e, "[data-sub]");
     if (tab && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       const all = $$("[data-sub]", root);
-      const i2 = all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1);
-      const next2 = all[(i2 + all.length) % all.length]?.dataset.sub;
-      if (!isSubTab(next2)) return;
-      subTab = next2;
+      const i = all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1);
+      const next = all[(i + all.length) % all.length]?.dataset.sub;
+      if (!isSubTab(next)) return;
+      subTab = next;
       render();
       $maybe(`[data-sub="${subTab}"]`)?.focus();
       return;
     }
-    const sel = S.selection;
-    if (!sel || !closest(e, ".dom-tree")) return;
-    const path = sel.domPath.at(-1)?.path;
-    if (!path) return;
-    const i = path.at(-1);
-    const next = (() => {
-      switch (e.key) {
-        case "ArrowUp":
-          return path.length ? path.slice(0, -1) : null;
-        case "ArrowDown":
-          return sel.domChildren[0]?.path ?? null;
-        case "ArrowLeft":
-          return i != null && i > 0 ? [...path.slice(0, -1), i - 1] : null;
-        case "ArrowRight":
-          return i != null && i < sel.siblingCount - 1 ? [...path.slice(0, -1), i + 1] : null;
-        default:
-          return null;
-      }
-    })();
-    if (!next) return;
-    e.preventDefault();
-    selectPath(next);
-  });
-  root.addEventListener("toggle", (e) => {
-    if (e.target instanceof HTMLDetailsElement && e.target.matches(".dom-tree")) treeOpen = e.target.open;
-  }, true);
-  root.addEventListener("focusin", (e) => {
-    closest(e, ".dom-node")?.scrollIntoView({ block: "nearest" });
+    treeKey(e, selectPath);
   });
 }
 
@@ -1663,12 +1789,12 @@ var nameOf = (url) => {
   const lastSeg = u.pathname.split("/").filter(Boolean).pop() ?? u.host;
   return readableUrl(lastSeg) + readableUrl(u.search).slice(0, 30);
 };
-var pathOf = (url) => {
+var pathOf2 = (url) => {
   const u = urlOf(url);
   return u ? u.host + readableUrl(u.pathname) : url;
 };
 var isTransfer = (n) => n.kind === "transfer";
-function rowHtml(n) {
+function rowHtml2(n) {
   const sc = statusClass(n);
   const tag = problems(n, dupCounts.get(n.id)).find((p) => p.level !== "info");
   const dur = n.end ? n.end - n.start : null;
@@ -1677,7 +1803,7 @@ function rowHtml(n) {
   const site = isTransfer(n) ? '<span class="site none">Fetched on the server while rendering, replayed from the transfer cache</span>' : '<span class="site loading">Finding the call site\u2026</span>';
   return `
     <td class="c-name">
-      <button type="button" class="row-open" title="${esc(n.url)}"><span class="nm"><b class="meth m-${esc(n.method.toLowerCase())}">${esc(n.method)}</b> ${esc(nameOf(n.url))}</span><span class="host">${esc(pathOf(n.url))}</span></button>
+      <button type="button" class="row-open" title="${esc(n.url)}"><span class="nm"><b class="meth m-${esc(n.method.toLowerCase())}">${esc(n.method)}</b> ${esc(nameOf(n.url))}</span><span class="host">${esc(pathOf2(n.url))}</span></button>
       ${isTransfer(n) ? '<span class="tag info" title="Angular fetched this on the server during SSR; the browser made no request">server</span>' : ""}
       ${tag ? `<span class="tag ${tag.level}">${esc(tag.label)}</span>` : ""}
       <div class="site-line">${site}</div>
@@ -1695,7 +1821,7 @@ function ensureRow(n) {
     $("#net-rows").append(tr);
   }
   tr.className = `net-row st-${statusClass(n)}${problems(n, dupCounts.get(n.id)).some((p) => p.level === "error") ? " problem" : ""}`;
-  tr.innerHTML = rowHtml(n);
+  tr.innerHTML = rowHtml2(n);
   const row = tr;
   if (isTransfer(n)) return;
   void callSite(n).then(async (site) => {
@@ -2213,6 +2339,7 @@ function selectTab(name) {
     tab.tabIndex = onTab ? 0 : -1;
     panel.hidden = !onTab;
   }
+  if (name === "inspect") shown();
 }
 for (const t of TABS) $(`#tab-${t}`).addEventListener("click", () => selectTab(t));
 on("goto-tab", selectTab);
@@ -2304,6 +2431,9 @@ $("#settings-form").addEventListener("submit", (e) => {
     }, 1600);
   })();
 });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.settings) void loadSettings().then(applySiteRoot);
+});
 $("#ide-test").addEventListener("click", () => {
   void (async () => {
     readSettingsForm();
@@ -2380,6 +2510,13 @@ function openPort(tabId) {
   });
 }
 var PINNED_TAB = Number(new URLSearchParams(location.search).get("tabId")) || null;
+$("#own-window").hidden = PINNED_TAB !== null;
+$("#own-window").addEventListener("click", () => {
+  if (S.tabId != null) void chrome.windows.create({ url: `panel/index.html?tabId=${S.tabId}`, type: "popup", width: 1200, height: 800 });
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === PINNED_TAB) window.close();
+});
 async function connect() {
   resetView();
   const tab = PINNED_TAB ? await chrome.tabs.get(PINNED_TAB).catch(() => null) : (await chrome.tabs.query({ active: true, windowId: S.windowId ?? chrome.windows.WINDOW_ID_CURRENT }))[0];

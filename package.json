@@ -1,6 +1,6 @@
 {
   "name": "source-lens",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Chrome side-panel extension for debugging Angular apps.",
   "type": "module",

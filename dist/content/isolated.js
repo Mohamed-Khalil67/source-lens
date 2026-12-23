@@ -455,6 +455,7 @@
   function ensureOverlay() {
     if (host?.isConnected && els) return els;
     host = document.createElement("div");
+    host.dataset.felensUi = "";
     host.setAttribute("data-felens-ui", "");
     host.setAttribute("popover", "manual");
     host.style.cssText = "all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;z-index:2147483647;";
@@ -602,6 +603,7 @@
   function toast(text, tone = "ok") {
     if (!toastHost?.isConnected || !toastEl) {
       toastHost = document.createElement("div");
+      toastHost.dataset.felensUi = "";
       toastHost.setAttribute("data-felens-ui", "");
       toastHost.setAttribute("popover", "manual");
       toastHost.style.cssText = "all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;pointer-events:none;z-index:2147483647;";
@@ -969,6 +971,7 @@
       }
       return path;
     };
+    const isOurs2 = (el) => el.hasAttribute("data-felens-ui");
     function domNode(el, path) {
       const r = el.getBoundingClientRect();
       const hover = rpc("hover", el);
@@ -977,7 +980,7 @@
         tag: el.localName,
         id: el.id,
         classes: [...el.classList].filter((c) => !c.startsWith("ng-")),
-        childCount: el.children.length,
+        childCount: [...el.children].filter((c) => !isOurs2(c)).length,
         component: hover?.name ?? null,
         w: Math.round(r.width),
         h: Math.round(r.height)
@@ -994,9 +997,9 @@
       }
       return out;
     }
-    const MAX_CHILDREN = 50;
+    const MAX_CHILDREN = 200;
     function domChildrenOf(el, path) {
-      return [...el.children].slice(0, MAX_CHILDREN).map((c, i) => domNode(c, [...path, i]));
+      return [...el.children].map((c, i) => [c, i]).filter(([c]) => !isOurs2(c)).slice(0, MAX_CHILDREN).map(([c, i]) => domNode(c, [...path, i]));
     }
     function elementDesc(el) {
       const attrs = [...el.attributes].map((a) => a.name).filter((n) => !/^(_ng|ng-|data-felens|class$|style$|id$)/.test(n));
@@ -1013,15 +1016,11 @@
       const r = el.getBoundingClientRect();
       const path = elToPath(el);
       const navigable = pathToEl(path) === el;
-      const siblings = el.parentElement ? [...el.parentElement.children] : [el];
       const sel = {
         element: fw.element ?? el.localName,
         elementIsHost: !!fw.elementIsHost,
         desc: elementDesc(el),
         domPath: navigable ? domPathOf(path) : [],
-        domChildren: navigable ? domChildrenOf(el, path) : [],
-        siblingIndex: siblings.indexOf(el),
-        siblingCount: siblings.length,
         framework: fw.framework ?? state.framework,
         chain: fw.chain,
         listeners: fw.listeners ?? [],
@@ -1144,6 +1143,11 @@
             select(el);
             reply(inspect(el));
           } else reply(null);
+          return false;
+        }
+        case "dom:children": {
+          const el = pathToEl(msg.path);
+          reply(el ? domChildrenOf(el, msg.path) : []);
           return false;
         }
         case "select:path": {

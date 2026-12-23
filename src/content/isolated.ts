@@ -171,6 +171,9 @@ declare global { interface Window { __feLensBridge?: boolean } }
     return path;
   };
 
+  // Source Lens's own overlays are not part of the app.
+  const isOurs = (el: Element): boolean => el.hasAttribute('data-felens-ui');
+
   function domNode(el: Element, path: number[]): DomNode {
     const r = el.getBoundingClientRect();
     const hover = rpc('hover', el) as HoverInfo | null;
@@ -179,7 +182,7 @@ declare global { interface Window { __feLensBridge?: boolean } }
       tag: el.localName,
       id: el.id,
       classes: [...el.classList].filter((c) => !c.startsWith('ng-')),
-      childCount: el.children.length,
+      childCount: [...el.children].filter((c) => !isOurs(c)).length,
       component: hover?.name ?? null,
       w: Math.round(r.width),
       h: Math.round(r.height),
@@ -199,9 +202,11 @@ declare global { interface Window { __feLensBridge?: boolean } }
     return out;
   }
 
-  const MAX_CHILDREN = 50;
+  const MAX_CHILDREN = 200;
   function domChildrenOf(el: Element, path: number[]): DomNode[] {
-    return [...el.children].slice(0, MAX_CHILDREN).map((c, i) => domNode(c, [...path, i]));
+    // The index is the one in the page, so number them before leaving any out.
+    return [...el.children].map((c, i) => [c, i] as const).filter(([c]) => !isOurs(c))
+      .slice(0, MAX_CHILDREN).map(([c, i]) => domNode(c, [...path, i]));
   }
 
   // Enough detail to find the element's line in its template.
@@ -225,15 +230,11 @@ declare global { interface Window { __feLensBridge?: boolean } }
     // shadow root it doesn't (parentElement stops at the boundary), and
     // navigating it would select some other element: show no tree instead.
     const navigable = pathToEl(path) === el;
-    const siblings = el.parentElement ? [...el.parentElement.children] : [el];
     const sel: Selection = {
       element: fw.element ?? el.localName,
       elementIsHost: !!fw.elementIsHost,
       desc: elementDesc(el),
       domPath: navigable ? domPathOf(path) : [],
-      domChildren: navigable ? domChildrenOf(el, path) : [],
-      siblingIndex: siblings.indexOf(el),
-      siblingCount: siblings.length,
       framework: fw.framework ?? state.framework,
       chain: fw.chain,
       listeners: fw.listeners ?? [],
@@ -358,6 +359,11 @@ declare global { interface Window { __feLensBridge?: boolean } }
         // the whole tree is walkable from there in both directions.
         const el = document.querySelector('[ng-version]') ?? document.body ?? document.documentElement;
         if (el) { picker.select(el); reply(inspect(el)); } else reply(null);
+        return false;
+      }
+      case 'dom:children': {
+        const el = pathToEl(msg.path);
+        reply(el ? domChildrenOf(el, msg.path) : []);
         return false;
       }
       case 'select:path': {

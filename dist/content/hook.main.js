@@ -546,6 +546,8 @@
       }
       return null;
     }
+    const nameOf = (cmp) => ngDef(cmp)?.debugInfo?.className || ctorName(cmp) || "Component";
+    const selectorOf = (cmp, host) => ngDef(cmp)?.selectors?.map((s) => s.filter((x) => typeof x === "string").join("")).join(", ") || host.localName;
     function info(cmp, host) {
       const def = ngDef(cmp);
       const dbg = def?.debugInfo;
@@ -578,12 +580,11 @@
         }
         return [k, serialize(v, 0)];
       });
-      const selector = def?.selectors?.map((s) => s.filter((x) => typeof x === "string").join("")).join(", ") || host.localName;
       const enc = meta?.encapsulation ?? def?.encapsulation;
       return {
         framework: "Angular",
-        name: dbg?.className || ctorName(cmp) || "Component",
-        selector,
+        name: nameOf(cmp),
+        selector: selectorOf(cmp, host),
         host: describeEl(host),
         path: domPath(host),
         file: dbg?.filePath ?? null,
@@ -633,16 +634,20 @@
       }
       return { ...cachedFw, ...ssrInfo() };
     };
-    function inspect(el, full) {
+    function label(el) {
+      try {
+        const cur = hostComponentOf(el);
+        if (cur) return { name: nameOf(cur.cmp), selector: selectorOf(cur.cmp, cur.host) };
+      } catch {
+      }
+      return { name: null, selector: null };
+    }
+    function inspect(el) {
       let result;
       try {
         result = chain(el);
       } catch (e) {
         result = { chain: [], error: message(e) };
-      }
-      if (!full) {
-        const c = result.chain[0];
-        return { name: c?.name ?? null, selector: c?.selector ?? null };
       }
       let isHost = false;
       try {
@@ -671,8 +676,10 @@
             break;
           }
           case "inspect":
+            reply(target ? inspect(target) : null);
+            break;
           case "hover":
-            reply(target ? inspect(target, msg.type === "inspect") : null);
+            reply(target ? label(target) : null);
             break;
           case "eval":
             if (target) window.$0 = target;

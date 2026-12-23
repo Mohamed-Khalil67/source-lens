@@ -62,6 +62,7 @@ function part(root: ShadowRoot, sel: string): HTMLElement {
 function ensureOverlay(): Parts {
   if (host?.isConnected && els) return els;
   host = document.createElement('div');
+  host.dataset.felensUi = '';
   host.setAttribute('data-felens-ui', '');
   host.setAttribute('popover', 'manual');
   host.style.cssText = 'all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;z-index:2147483647;';
@@ -207,6 +208,7 @@ let toastTimer = 0;
 export function toast(text: string, tone: 'ok' | 'warn' | 'bad' = 'ok'): void {
   if (!toastHost?.isConnected || !toastEl) {
     toastHost = document.createElement('div');
+    toastHost.dataset.felensUi = '';
     toastHost.setAttribute('data-felens-ui', '');
     toastHost.setAttribute('popover', 'manual');
     toastHost.style.cssText = 'all:initial;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;pointer-events:none;z-index:2147483647;';
