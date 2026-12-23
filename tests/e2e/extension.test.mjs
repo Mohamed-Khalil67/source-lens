@@ -126,15 +126,11 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       assert.equal(await t.panel.evaluate(() => window.pwned), undefined);
     });
 
-    test('a call gives types, an Angular service and a fetch to paste', async () => {
+    test('a call can be copied as a fetch to paste in the console', async () => {
       await t.open('/');
       await call('/api/v1/products', { method: 'POST', body: '{"q":1}' });
       await openCall(/^POST products/);
-      await click('#net-detail [data-tab="types"]');
-      await t.until('the types', async () => /interface Product/.test(await textOf('[data-types="ts"]')));
-      assert.match(await textOf('[data-types="svc"]'), /http\.post<.*body/);
-      await t.panel.locator('#ty-name').fill('Grocery');
-      assert.match(await textOf('[data-types="ts"]'), /interface Grocery/);
+      assert.equal(await t.panel.locator('#net-detail [data-tab="types"]').count(), 0, 'no Types tab');
       const copied = await t.panel.evaluate(() => {
         let text = '';
         navigator.clipboard.writeText = async (x) => { text = x; };
@@ -145,12 +141,18 @@ describe('the extension on a running Angular app', { timeout: 240000 }, () => {
       await back();
     });
 
-    test('types for an answer that was cut say why they are missing', async () => {
+    test('the request and the response are one tab, with the headers folded away', async () => {
       await t.open('/');
-      await call('/big');
-      await openCall(/^GET big/);
-      await click('#net-detail [data-tab="types"]');
-      await t.until('the reason', async () => /over 200 KB/.test(await textOf('#net-detail .tab-body')));
+      await call('/api/v1/products', { method: 'POST', body: '{"q":1}' });
+      await openCall(/^POST products/);
+      const tabs = await t.panel.evaluate(() => [...document.querySelectorAll('#net-detail [role="tab"]')].map((b) => b.textContent));
+      assert.deepEqual(tabs, ['Code', 'Request and response']);
+      await click('#net-detail [data-tab="exchange"]');
+      const state = () => t.panel.evaluate(() => [...document.querySelectorAll('#net-detail details.exch')]
+        .map((d) => [d.querySelector('summary').textContent.replace(/\s+/g, ' ').replace(/ \d+$/, '').trim(), d.open]));
+      // The request opens when it sent a body; the response always; the headers never until asked.
+      assert.deepEqual(await state(), [['Request body sent', true], ['Request headers', false], ['Response', true], ['Response headers', false]]);
+      assert.deepEqual(await t.panel.evaluate(() => [...document.querySelectorAll('#net-detail .tab-body > details.exch > summary .sub')].map((e) => e.textContent)), ['body sent', '200']);
       await back();
     });
 

@@ -13,7 +13,6 @@ import { fileLink } from '../../core/editor';
 import { fmtMs, fmtSize, jsonTree } from '../../core/format';
 import { send } from '../../core/rpc';
 import { S } from '../../core/state';
-import * as types from './types';
 
 type StatusClass = '2xx' | '3xx' | '4xx' | '5xx' | 'failed' | 'aborted' | 'pending';
 
@@ -261,7 +260,6 @@ export function clear(): void {
   S.net.clear();
   defCache.clear(); // a reload can move lines
   siteCache.clear();
-  types.clear();
   dupCounts.clear();
   for (const tr of rows.values()) tr.remove();
   rows.clear();
@@ -366,10 +364,10 @@ function emptyText(): string {
 }
 
 // ───────────── detail (drill-down over the list) ─────────────
-// The code that made the call, what went out, what came back, and types for it.
-type DetailTab = 'initiator' | 'request' | 'response' | 'types';
-const isDetailTab = (v: string | undefined): v is DetailTab => v === 'initiator' || v === 'request' || v === 'response' || v === 'types';
-let detailTab: DetailTab = 'request';
+// The code that made the call, and the call itself: what went out and what came back.
+type DetailTab = 'initiator' | 'exchange';
+const isDetailTab = (v: string | undefined): v is DetailTab => v === 'initiator' || v === 'exchange';
+let detailTab: DetailTab = 'exchange';
 
 function prettyBody(b: Body | null | undefined, headers: Header[] | undefined): string {
   if (!b) return '<p class="note">No body.</p>';
@@ -459,16 +457,22 @@ async function meaningHtml(n: NetEntry): Promise<string> {
 function tabsFor(n: NetEntry): [DetailTab, string][] {
   // A transfer-cache entry has no browser call stack, so no Code tab.
   const tabs: [DetailTab, string][] = isTransfer(n) ? [] : [['initiator', 'Code']];
-  tabs.push(['request', 'Request'], ['response', 'Response']);
-  if (types.hasTypes(n)) tabs.push(['types', 'Types']);
+  tabs.push(['exchange', 'Request and response']);
   return tabs;
 }
 
 async function tabBody(n: NetEntry, tab: DetailTab): Promise<string> {
   const dur = n.end ? n.end - n.start : null;
   switch (tab) {
-    case 'request': {
+    case 'exchange': {
       const first = Math.min(...apiCalls().map((x) => x.start));
+      // Closed until asked for: the headers are rarely what you came for.
+      const headers = (label: string, list: Header[] | undefined): string =>
+        `<details class="exch sub"><summary>${label} <span class="sub">${list?.length ?? 0}</span></summary>${headerList(list)}</details>`;
+      const j = parsedJson(n);
+      const answer = n.status == null ? '<p class="note">Waiting for the response…</p>' : j
+        ? `<div class="json">${jsonTree(j.value)}</div>`
+        : `<input type="search" class="find" placeholder="Find in response" aria-label="Find in response">${prettyBody(n.resBody, n.resHeaders)}`;
       return `
         <dl class="kv">
           <dt>URL</dt><dd>${esc(n.url)}</dd>
@@ -478,19 +482,11 @@ async function tabBody(n: NetEntry, tab: DetailTab): Promise<string> {
           <dt>Started</dt><dd>${fmtMs(n.start - first)} after the first call</dd>
           <dt>Took</dt><dd>${fmtMs(dur)}${n.size ? ` · ${fmtSize(n.size)}` : ''}</dd>
         </dl>
-        ${n.reqBody ? `<h4>Body sent</h4>${prettyBody(n.reqBody, n.reqHeaders)}` : ''}
-        <h4>Request headers</h4>${headerList(n.reqHeaders)}`;
+        <details class="exch"${n.reqBody ? ' open' : ''}><summary>Request <span class="sub">${n.reqBody ? 'body sent' : 'no body'}</span></summary>
+          ${n.reqBody ? prettyBody(n.reqBody, n.reqHeaders) : ''}${headers('Request headers', n.reqHeaders)}</details>
+        <details class="exch" open><summary>Response <span class="sub">${n.status ?? 'waiting'}</span></summary>
+          ${answer}${headers('Response headers', n.resHeaders)}</details>`;
     }
-    case 'response': {
-      if (n.status == null) return '<p class="note">Waiting for the response…</p>';
-      const j = parsedJson(n);
-      return `
-        ${j ? `<div class="json">${jsonTree(j.value)}</div>` : `
-        <input type="search" class="find" placeholder="Find in response" aria-label="Find in response">
-        ${prettyBody(n.resBody, n.resHeaders)}`}
-        <h4>Response headers</h4>${headerList(n.resHeaders)}`;
-    }
-    case 'types': return types.typesHtml(n);
     case 'initiator':
       return codeTab(n);
   }
@@ -557,11 +553,11 @@ async function renderDetail(id: string, keepTab = false): Promise<void> {
     </div>`;
 }
 
-// Open the most useful tab first: Response for failures, the code otherwise.
+// Open the most useful tab first: the call itself for failures, the code otherwise.
 function firstTab(n: NetEntry, tabs: [DetailTab, string][]): DetailTab {
   // A failure explains itself in the response; otherwise the code is the point.
-  if (['4xx', '5xx', 'failed'].includes(statusClass(n))) return 'response';
-  return tabs.some(([t]) => t === 'initiator') ? 'initiator' : 'response';
+  if (['4xx', '5xx', 'failed'].includes(statusClass(n))) return 'exchange';
+  return tabs.some(([t]) => t === 'initiator') ? 'initiator' : 'exchange';
 }
 
 export async function openDetail(id: string): Promise<void> {
@@ -629,7 +625,6 @@ export function init(): void {
   });
 
   const detail = $('#net-detail');
-  types.init(detail, () => (selectedId ? S.net.get(selectedId) : undefined));
   detail.addEventListener('click', (e) => {
     if (closest(e, '[data-act="back"]')) { closeDetail(); return; }
     const n = selectedId ? S.net.get(selectedId) : undefined;
@@ -656,7 +651,7 @@ export function init(): void {
   detail.addEventListener('input', (e) => {
     const box = e.target;
     if (!(box instanceof HTMLInputElement) || !box.matches('.find')) return;
-    const pre = $maybe('.body-pre', detail);
+    const pre = $maybe('.body-pre', box.closest('details') ?? detail); // the response's, not the request's
     if (!pre) return;
     const raw = pre.dataset.raw ?? (pre.dataset.raw = pre.textContent ?? '');
     const q = box.value;

@@ -128,10 +128,10 @@ async function findSource(file, scriptUrls) {
     if (!raw?.sourcesContent) continue;
     const contents = raw.sourcesContent;
     raw.sources.forEach((s, i) => {
-      const text2 = contents[i];
-      if (s == null || text2 == null) return;
+      const text = contents[i];
+      if (s == null || text == null) return;
       const clean = cleanSource(s, raw.sourceRoot);
-      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text2);
+      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text);
     });
     const found = sourceIndex.get(want);
     if (found != null) return found;
@@ -144,10 +144,10 @@ async function allSources(scriptUrls) {
     if (isLibrary(url)) continue;
     const raw = (await loadMap(url))?.raw;
     raw?.sources.forEach((s, i) => {
-      const text2 = raw.sourcesContent?.[i];
-      if (s == null || text2 == null) return;
+      const text = raw.sourcesContent?.[i];
+      if (s == null || text == null) return;
       const clean = cleanSource(s, raw.sourceRoot);
-      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text2);
+      if (!sourceIndex.has(clean)) sourceIndex.set(clean, text);
     });
   }
   return [...sourceIndex].filter(([file]) => !isLibrary(file));
@@ -247,12 +247,12 @@ var ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" 
 var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c] ?? c);
 var closest = (e, sel) => e.target instanceof Element ? e.target.closest(sel) : null;
 var copyTimers = /* @__PURE__ */ new WeakMap();
-async function copyText(button, text2) {
+async function copyText(button, text) {
   const tip = button.parentElement?.querySelector('[role="status"]');
   clearTimeout(copyTimers.get(button));
   let ok = true;
   try {
-    await navigator.clipboard.writeText(text2);
+    await navigator.clipboard.writeText(text);
   } catch {
     ok = false;
   }
@@ -300,8 +300,8 @@ function openViaIde(path, line, col) {
 }
 function fileLink(file, line, col, label) {
   if (!file) return '<span class="file-link nofile">source location unavailable</span>';
-  const text2 = esc(label ?? `${file}${line ? `:${line}` : ""}${col ? `:${col}` : ""}`);
-  return `<button type="button" class="file-link" data-open-file="${esc(file)}" data-line="${line ?? 1}" data-col="${col ?? 1}" title="Open ${esc(file)} in your editor">${text2}</button>`;
+  const text = esc(label ?? `${file}${line ? `:${line}` : ""}${col ? `:${col}` : ""}`);
+  return `<button type="button" class="file-link" data-open-file="${esc(file)}" data-line="${line ?? 1}" data-col="${col ?? 1}" title="Open ${esc(file)} in your editor">${text}</button>`;
 }
 var openSettings = () => {
   $("#settings").togglePopover(true);
@@ -393,8 +393,8 @@ function jsonTree(value, key = null, depth = 0) {
     return `<details class="j-node" ${depth < 1 ? "open" : ""}><summary>${label}<span class="v-other">${preview}</span></summary>${shown2.map(([k, v]) => jsonTree(v, k, depth + 1)).join("")}${entries.length > shown2.length ? `<div class="j-row v-null">\u2026 ${entries.length - shown2.length} more</div>` : ""}</details>`;
   }
   const cls = typeof value === "string" ? "v-str" : typeof value === "number" ? "v-num" : "v-bool";
-  const text2 = typeof value === "string" ? `"${value.length > 300 ? `${value.slice(0, 300)}\u2026` : value}"` : String(value);
-  return `<div class="j-row">${label}<span class="${cls}">${esc(text2)}</span></div>`;
+  const text = typeof value === "string" ? `"${value.length > 300 ? `${value.slice(0, 300)}\u2026` : value}"` : String(value);
+  return `<div class="j-row">${label}<span class="${cls}">${esc(text)}</span></div>`;
 }
 
 // src/shared/template.ts
@@ -412,17 +412,17 @@ function afterParen(s, open) {
   }
   return s.length;
 }
-function templateRange(text2) {
-  if (text2.trimStart().startsWith("<")) return [0, text2.length];
-  const m = /\btemplate\s*:\s*`/.exec(text2);
-  if (!m) return [0, text2.length];
+function templateRange(text) {
+  if (text.trimStart().startsWith("<")) return [0, text.length];
+  const m = /\btemplate\s*:\s*`/.exec(text);
+  if (!m) return [0, text.length];
   const start = m.index + m[0].length;
-  const end = text2.indexOf("`", start);
-  return [start, end < 0 ? text2.length : end];
+  const end = text.indexOf("`", start);
+  return [start, end < 0 ? text.length : end];
 }
-function parseTemplate(text2) {
-  const [start, end] = templateRange(text2);
-  const src = text2.slice(0, end);
+function parseTemplate(text) {
+  const [start, end] = templateRange(text);
+  const src = text.slice(0, end);
   const nodes = [];
   const stack = [];
   let line = 1;
@@ -570,9 +570,9 @@ function scoreNode(node, desc) {
   }
   return { score, missing };
 }
-function findTemplateLine(text2, desc) {
-  if (!text2 || !desc.tag) return null;
-  const ranked = parseTemplate(text2).filter((n) => n.tag === desc.tag).map((n) => ({ line: n.line, ...scoreNode(n, desc) })).sort((a, b) => b.score - a.score || a.line - b.line);
+function findTemplateLine(text, desc) {
+  if (!text || !desc.tag) return null;
+  const ranked = parseTemplate(text).filter((n) => n.tag === desc.tag).map((n) => ({ line: n.line, ...scoreNode(n, desc) })).sort((a, b) => b.score - a.score || a.line - b.line);
   const [best, next] = ranked;
   if (!best) return null;
   const rival = next && next.line !== best.line ? next.score : -Infinity;
@@ -621,8 +621,8 @@ function highlightHtml(line) {
   return out;
 }
 var highlight = (file, line) => /\.html?$/i.test(file) ? highlightHtml(line) : highlightTs(line);
-function snippetHtml(file, text2, line, { before = 3, after = 3, tone = "focus", label, whole = false } = {}) {
-  const lines = text2.split("\n");
+function snippetHtml(file, text, line, { before = 3, after = 3, tone = "focus", label, whole = false } = {}) {
+  const lines = text.split("\n");
   const from = whole ? 1 : Math.max(1, line - before);
   const to = whole ? lines.length : Math.min(lines.length, line + after);
   const width = String(to).length;
@@ -647,10 +647,10 @@ async function projectSources() {
 }
 async function codeBlock(file, line, opts = {}) {
   if (!file || !line) return "";
-  let text2 = await findSource(file, await pageScripts());
-  text2 ??= await findSource(file, await pageScripts(true));
-  if (text2 == null) return `<p class="note code-missing">Source not available in the page's source maps. ${fileLink(file, line, null, "Open in editor")}</p>`;
-  return snippetHtml(file, text2, line, opts);
+  let text = await findSource(file, await pageScripts());
+  text ??= await findSource(file, await pageScripts(true));
+  if (text == null) return `<p class="note code-missing">Source not available in the page's source maps. ${fileLink(file, line, null, "Open in editor")}</p>`;
+  return snippetHtml(file, text, line, opts);
 }
 var isTone = (t) => t === "focus" || t === "error" || t === "warn";
 document.addEventListener("click", (e) => {
@@ -660,10 +660,10 @@ document.addEventListener("click", (e) => {
   const { file = "", line = "1", tone } = fig.dataset;
   const big = Number(fig.dataset.before) < 20;
   void (async () => {
-    const text2 = await findSource(file, await pageScripts());
-    if (text2 == null) return;
+    const text = await findSource(file, await pageScripts());
+    if (text == null) return;
     const t = document.createElement("template");
-    t.innerHTML = snippetHtml(file, text2, Number(line), { before: big ? 20 : 3, after: big ? 20 : 3, tone: isTone(tone) ? tone : "focus" }).trim();
+    t.innerHTML = snippetHtml(file, text, Number(line), { before: big ? 20 : 3, after: big ? 20 : 3, tone: isTone(tone) ? tone : "focus" }).trim();
     const next = t.content.firstElementChild;
     if (next) fig.replaceWith(next);
   })();
@@ -1326,31 +1326,31 @@ function init2(startPick2) {
 }
 
 // src/shared/callsites.ts
-function stripComments(text2) {
-  return text2.replace(
+function stripComments(text) {
+  return text.replace(
     /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g,
     (m) => m.startsWith("/") ? m.replace(/[^\n]/g, " ") : m
   );
 }
-function skipGeneric(text2, i) {
+function skipGeneric(text, i) {
   let depth = 0;
-  for (let j = i; j < text2.length && j < i + 400; j++) {
-    if (text2[j] === "<") depth++;
-    else if (text2[j] === ">" && text2[j - 1] !== "=" && --depth === 0) return j + 1;
+  for (let j = i; j < text.length && j < i + 400; j++) {
+    if (text[j] === "<") depth++;
+    else if (text[j] === ">" && text[j - 1] !== "=" && --depth === 0) return j + 1;
   }
   return -1;
 }
 var STRING = /^\s*(?:'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`)/;
 function findHttpCalls(source) {
-  const text2 = stripComments(source);
+  const text = stripComments(source);
   const calls = [];
   const re = /(?:([\w$]+)(?:\(\s*\))?\s*\.\s*(get|post|put|patch|delete|head)|\b(fetch|httpResource))\b/g;
-  for (let m = re.exec(text2); m; m = re.exec(text2)) {
+  for (let m = re.exec(text); m; m = re.exec(text)) {
     let i = re.lastIndex;
-    while (/\s/.test(text2[i] ?? "")) i++;
-    if (text2[i] === "<") i = skipGeneric(text2, i);
-    if (i < 0 || text2[i] !== "(") continue;
-    let rest = text2.slice(i + 1, i + 600);
+    while (/\s/.test(text[i] ?? "")) i++;
+    if (text[i] === "<") i = skipGeneric(text, i);
+    if (i < 0 || text[i] !== "(") continue;
+    let rest = text.slice(i + 1, i + 600);
     if (m[3] === "httpResource") rest = rest.replace(/^\s*\(\s*\)\s*=>\s*\(?\s*(?:\{\s*url\s*:)?/, "");
     rest = rest.replace(/^\s*[\w$.]+(?:\(\s*\))?\s*\+\s*(?=['"`])/, "");
     const s = STRING.exec(rest);
@@ -1361,7 +1361,7 @@ function findHttpCalls(source) {
     let method = (m[2] ?? "").toUpperCase();
     if (m[3] === "httpResource") method = "GET";
     if (m[3] === "fetch") method = /^[^)]*?\bmethod\s*:\s*['"`](\w+)/.exec(rest.slice(s?.[0].length ?? 0))?.[1]?.toUpperCase() ?? "GET";
-    calls.push({ method, url, line: text2.slice(0, m.index).split("\n").length });
+    calls.push({ method, url, line: text.slice(0, m.index).split("\n").length });
   }
   return calls;
 }
@@ -1391,9 +1391,9 @@ function matchScore(written, sent) {
 }
 function findDefinitions(sources, method, url) {
   const found = [];
-  for (const [file, text2] of sources) {
+  for (const [file, text] of sources) {
     if (!/\.ts$/.test(file) || /\.(spec|test|d)\.ts$/.test(file)) continue;
-    for (const c of findHttpCalls(text2)) {
+    for (const c of findHttpCalls(text)) {
       const score = c.method === method.toUpperCase() ? matchScore(c.url, url) : 0;
       if (score) found.push({ file, line: c.line, score });
     }
@@ -1496,211 +1496,6 @@ var readableUrl = (url) => url.replace(/(?:%[89a-f][\da-f])+/gi, (m) => {
     return m;
   }
 });
-
-// src/shared/schema.ts
-var ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
-var BUILT_IN = /* @__PURE__ */ new Set(["Array", "Boolean", "Date", "Error", "Function", "Map", "Number", "Object", "Promise", "Record", "Set", "String", "Symbol"]);
-var pascal = (s) => {
-  const p = s.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
-  return /^\d/.test(p) ? `_${p}` : BUILT_IN.has(p) ? `${p}Data` : p || "Item";
-};
-var singular = (s) => /ies$/.test(s) ? s.replace(/ies$/, "y") : /(ss|x|ch|sh|tus)es$/.test(s) ? s.slice(0, -2) : /(ss|us)$/.test(s) ? s : s.replace(/s$/, "");
-var validKey = (k) => /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
-function shapeOf(v) {
-  if (v === null) return { kind: "null" };
-  if (Array.isArray(v)) {
-    const items = v.map(shapeOf);
-    return { kind: "array", item: items.length ? items.reduce(merge) : { kind: "unknown" } };
-  }
-  switch (typeof v) {
-    case "string":
-      return { kind: ISO.test(v) && v.length > 9 ? "date" : "string" };
-    case "number":
-      return { kind: "number" };
-    case "boolean":
-      return { kind: "boolean" };
-    case "object": {
-      const props = /* @__PURE__ */ new Map();
-      for (const [k, x] of Object.entries(v)) props.set(k, { shape: shapeOf(x), optional: false });
-      return { kind: "object", props };
-    }
-    default:
-      return { kind: "unknown" };
-  }
-}
-var members = (s) => s.kind === "union" ? s.of : [s];
-var stringy = (k) => k === "string" || k === "date";
-function merge(a, b) {
-  const out = [];
-  for (const m of [...members(a), ...members(b)]) {
-    const i = out.findIndex((x) => x.kind === m.kind || stringy(x.kind) && stringy(m.kind));
-    const same = out[i];
-    if (!same) {
-      out.push(m);
-      continue;
-    }
-    if (same.kind === "date" && m.kind === "string") out[i] = { kind: "string" };
-    else if (same.kind === "array" && m.kind === "array") out[i] = { kind: "array", item: merge(same.item, m.item) };
-    else if (same.kind === "object" && m.kind === "object") {
-      const props = new Map(same.props);
-      for (const [k, p] of m.props) {
-        const q = props.get(k);
-        props.set(k, q ? { shape: merge(q.shape, p.shape), optional: q.optional || p.optional } : { shape: p.shape, optional: true });
-      }
-      for (const [k, q] of props) if (!m.props.has(k)) props.set(k, { ...q, optional: true });
-      out[i] = { kind: "object", props };
-    }
-  }
-  const known = out.filter((m) => m.kind !== "unknown");
-  if (!known.length) return { kind: "unknown" };
-  return known.length === 1 && known[0] ? known[0] : { kind: "union", of: known };
-}
-function toTypeScript(value, rootName = "Response", { dates: dates2 = "string", exportKw = true } = {}) {
-  const decls = [];
-  const used = /* @__PURE__ */ new Set();
-  const uniq = (n) => {
-    let x = n, i = 2;
-    while (used.has(x)) x = n + i++;
-    used.add(x);
-    return x;
-  };
-  const ex = exportKw ? "export " : "";
-  function typeOf(s, hint) {
-    switch (s.kind) {
-      case "date":
-        return dates2 === "Date" ? "Date" : "string";
-      case "array": {
-        const one = singular(hint);
-        const t = typeOf(s.item, pascal(one) === pascal(hint) ? `${hint}Item` : one);
-        return /[|&]/.test(t) && !t.startsWith("(") ? `(${t})[]` : `${t}[]`;
-      }
-      case "object":
-        return declare(s.props, hint);
-      case "union": {
-        const parts = [...new Set(s.of.filter((m) => m.kind !== "null").map((m) => typeOf(m, hint)))];
-        if (s.of.some((m) => m.kind === "null")) parts.push("null");
-        return parts.join(" | ");
-      }
-      default:
-        return s.kind;
-    }
-  }
-  function declare(props, hint) {
-    if (!props.size) return "Record<string, unknown>";
-    const name = uniq(pascal(hint));
-    const idx = decls.push(null) - 1;
-    const lines = [...props].map(([k, p]) => `  ${validKey(k)}${p.optional ? "?" : ""}: ${typeOf(p.shape, k)};`);
-    decls[idx] = `${ex}interface ${name} {
-${lines.join("\n")}
-}`;
-    return name;
-  }
-  const root = shapeOf(value);
-  if (root.kind !== "object") used.add(pascal(rootName));
-  const top = typeOf(root, rootName);
-  const body = decls.filter((d) => d !== null).join("\n\n");
-  if (root.kind === "object" && top !== "Record<string, unknown>") return body;
-  return `${ex}type ${pascal(rootName)} = ${top};${body ? `
-
-${body}` : ""}`;
-}
-function suggestName(url) {
-  let segments2;
-  try {
-    segments2 = new URL(url).pathname.split("/");
-  } catch {
-    return "Response";
-  }
-  const isId = (s) => /^\d+$/.test(s) || /^[\da-f]{16,}$/i.test(s) || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(s);
-  const last2 = segments2.filter((s) => s && !isId(s) && !/^v\d+$/.test(s) && s !== "api").at(-1)?.replace(/%[\da-f]{2}/gi, " ") ?? "";
-  const words = last2.replace(/\.\w+$/, "").split(/[^A-Za-z0-9]+/).filter(Boolean);
-  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("") || "Response";
-}
-function angularService({ method, url, hasBody, rootName }) {
-  const m = method.toLowerCase();
-  const name = pascal(rootName);
-  let path = url;
-  let base3 = "";
-  try {
-    const u = new URL(url);
-    path = u.pathname + u.search;
-    base3 = u.origin;
-  } catch {
-  }
-  path = path.replace(/[`\\]|\$\{/g, "\\$&");
-  const call = hasBody && m !== "delete" ? `this.http.${m}<${name}>(\`\${this.base}${path}\`, body)` : `this.http.${m}<${name}>(\`\${this.base}${path}\`)`;
-  return `import { inject, Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-
-@Injectable({ providedIn: 'root' })
-export class ${name}Api {
-  private readonly http = inject(HttpClient);
-  private readonly base = '${base3}';
-
-  ${m}${name}(${hasBody ? "body: unknown" : ""}) {
-    return ${call};
-  }
-}`;
-}
-
-// src/panel/features/network/types.ts
-var names = /* @__PURE__ */ new Map();
-var dates = "string";
-var text = (n) => n.resBody?.text ?? "";
-var hasTypes = (n) => /^\s*[[{]/.test(text(n));
-function generate(n) {
-  let value;
-  try {
-    value = JSON.parse(text(n));
-  } catch {
-    return null;
-  }
-  const rootName = names.get(n.id) || suggestName(n.url);
-  return {
-    ts: toTypeScript(value, rootName, { dates }),
-    svc: angularService({ method: n.method, url: n.url, hasBody: !!n.reqBody?.text, rootName })
-  };
-}
-function typesHtml(n) {
-  const g = generate(n);
-  if (!g) return `<p class="note">${n.resBody?.truncated ? "This response is over 200 KB, so only its start was kept. Types need the whole response." : "This response is not valid JSON."}</p>`;
-  const block = (title, kind, code) => `
-    <div class="code-head"><span>${title}</span><span><button type="button" class="btn small" data-copy-types="${kind}">Copy</button><span role="status" class="saved"></span></span></div>
-    <pre class="ty-code" data-types="${kind}">${esc(code)}</pre>`;
-  return `<div class="ty-line">
-      <label for="ty-name">Name</label><input id="ty-name" type="text" value="${esc(names.get(n.id) ?? suggestName(n.url))}" spellcheck="false" autocomplete="off">
-      <label for="ty-dates">Dates</label><select id="ty-dates">${["string", "Date"].map((d) => `<option${d === dates ? " selected" : ""}>${d}</option>`).join("")}</select></div>
-    ${block("Interfaces", "ts", g.ts)}
-    ${block("Angular service", "svc", g.svc)}
-    <p class="note">Fields missing from some array items are optional. Check <code>null</code> and union types against your API contract.</p>`;
-}
-var clear2 = () => names.clear();
-function init3(root, current) {
-  const refresh2 = (n) => {
-    const g = generate(n);
-    if (!g || !$maybe("#ty-name", root)) return;
-    $('[data-types="ts"]', root).textContent = g.ts;
-    $('[data-types="svc"]', root).textContent = g.svc;
-  };
-  root.addEventListener("input", (e) => {
-    const n = current();
-    if (!n || !(e.target instanceof HTMLInputElement) || e.target.id !== "ty-name") return;
-    names.set(n.id, e.target.value.trim());
-    refresh2(n);
-  });
-  root.addEventListener("change", (e) => {
-    const n = current();
-    if (!n || !(e.target instanceof HTMLSelectElement) || e.target.id !== "ty-dates") return;
-    dates = e.target.value === "Date" ? "Date" : "string";
-    refresh2(n);
-  });
-  root.addEventListener("click", (e) => {
-    const b = closest(e, "[data-copy-types]");
-    const n = current();
-    const g = b && n ? generate(n) : null;
-    if (b && g) void copyText(b, b.dataset.copyTypes === "ts" ? g.ts : g.svc);
-  });
-}
 
 // src/panel/features/network/network.ts
 var urlOf = (u) => {
@@ -1903,11 +1698,10 @@ function syncRows() {
     }
   }
 }
-function clear3() {
+function clear2() {
   S.net.clear();
   defCache.clear();
   siteCache.clear();
-  clear2();
   dupCounts.clear();
   for (const tr of rows.values()) tr.remove();
   rows.clear();
@@ -1996,19 +1790,19 @@ function emptyText() {
     which means the transfer cache is off, the data is resolved server-side only, or the page was served from a cache.
     <b>Navigate inside the app</b> (a route change runs HttpClient in the browser) to see client-side calls.`;
 }
-var isDetailTab = (v) => v === "initiator" || v === "request" || v === "response" || v === "types";
-var detailTab = "request";
+var isDetailTab = (v) => v === "initiator" || v === "exchange";
+var detailTab = "exchange";
 function prettyBody(b, headers) {
   if (!b) return '<p class="note">No body.</p>';
   if (!b.text) return `<p class="note">${esc(b.note ?? "Empty body.")}</p>`;
-  let text2 = b.text;
-  if (/json/.test(headerVal(headers, "content-type")) || /^\s*[[{]/.test(text2)) {
+  let text = b.text;
+  if (/json/.test(headerVal(headers, "content-type")) || /^\s*[[{]/.test(text)) {
     try {
-      text2 = JSON.stringify(JSON.parse(text2), null, 2);
+      text = JSON.stringify(JSON.parse(text), null, 2);
     } catch {
     }
   }
-  return `<pre class="body-pre">${esc(text2)}</pre>${b.truncated ? '<p class="note">Truncated at 200 KB.</p>' : ""}`;
+  return `<pre class="body-pre">${esc(text)}</pre>${b.truncated ? '<p class="note">Truncated at 200 KB.</p>' : ""}`;
 }
 var headerList = (list2) => list2?.length ? `<dl class="kv">${list2.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : '<p class="note">None captured.</p>';
 function parsedJson(n) {
@@ -2075,15 +1869,17 @@ async function meaningHtml(n) {
 }
 function tabsFor(n) {
   const tabs = isTransfer(n) ? [] : [["initiator", "Code"]];
-  tabs.push(["request", "Request"], ["response", "Response"]);
-  if (hasTypes(n)) tabs.push(["types", "Types"]);
+  tabs.push(["exchange", "Request and response"]);
   return tabs;
 }
 async function tabBody(n, tab) {
   const dur = n.end ? n.end - n.start : null;
   switch (tab) {
-    case "request": {
+    case "exchange": {
       const first = Math.min(...apiCalls().map((x) => x.start));
+      const headers = (label, list2) => `<details class="exch sub"><summary>${label} <span class="sub">${list2?.length ?? 0}</span></summary>${headerList(list2)}</details>`;
+      const j = parsedJson(n);
+      const answer = n.status == null ? '<p class="note">Waiting for the response\u2026</p>' : j ? `<div class="json">${jsonTree(j.value)}</div>` : `<input type="search" class="find" placeholder="Find in response" aria-label="Find in response">${prettyBody(n.resBody, n.resHeaders)}`;
       return `
         <dl class="kv">
           <dt>URL</dt><dd>${esc(n.url)}</dd>
@@ -2093,20 +1889,11 @@ async function tabBody(n, tab) {
           <dt>Started</dt><dd>${fmtMs(n.start - first)} after the first call</dd>
           <dt>Took</dt><dd>${fmtMs(dur)}${n.size ? ` \xB7 ${fmtSize(n.size)}` : ""}</dd>
         </dl>
-        ${n.reqBody ? `<h4>Body sent</h4>${prettyBody(n.reqBody, n.reqHeaders)}` : ""}
-        <h4>Request headers</h4>${headerList(n.reqHeaders)}`;
+        <details class="exch"${n.reqBody ? " open" : ""}><summary>Request <span class="sub">${n.reqBody ? "body sent" : "no body"}</span></summary>
+          ${n.reqBody ? prettyBody(n.reqBody, n.reqHeaders) : ""}${headers("Request headers", n.reqHeaders)}</details>
+        <details class="exch" open><summary>Response <span class="sub">${n.status ?? "waiting"}</span></summary>
+          ${answer}${headers("Response headers", n.resHeaders)}</details>`;
     }
-    case "response": {
-      if (n.status == null) return '<p class="note">Waiting for the response\u2026</p>';
-      const j = parsedJson(n);
-      return `
-        ${j ? `<div class="json">${jsonTree(j.value)}</div>` : `
-        <input type="search" class="find" placeholder="Find in response" aria-label="Find in response">
-        ${prettyBody(n.resBody, n.resHeaders)}`}
-        <h4>Response headers</h4>${headerList(n.resHeaders)}`;
-    }
-    case "types":
-      return typesHtml(n);
     case "initiator":
       return codeTab(n);
   }
@@ -2162,8 +1949,8 @@ async function renderDetail(id, keepTab = false) {
     </div>`;
 }
 function firstTab(n, tabs) {
-  if (["4xx", "5xx", "failed"].includes(statusClass(n))) return "response";
-  return tabs.some(([t]) => t === "initiator") ? "initiator" : "response";
+  if (["4xx", "5xx", "failed"].includes(statusClass(n))) return "exchange";
+  return tabs.some(([t]) => t === "initiator") ? "initiator" : "exchange";
 }
 async function openDetail(id) {
   selectedId = id;
@@ -2197,14 +1984,14 @@ function asCurl(n) {
   return parts.join(" \\\n  ");
 }
 function asFetch(n) {
-  const init5 = { method: n.method, headers: Object.fromEntries(n.reqHeaders) };
-  if (n.reqBody?.text) init5.body = n.reqBody.text;
-  return `await fetch(${JSON.stringify(n.url)}, ${JSON.stringify(init5, null, 2)});`;
+  const init4 = { method: n.method, headers: Object.fromEntries(n.reqHeaders) };
+  if (n.reqBody?.text) init4.body = n.reqBody.text;
+  return `await fetch(${JSON.stringify(n.url)}, ${JSON.stringify(init4, null, 2)});`;
 }
-function init4() {
+function init3() {
   input("#net-q").addEventListener("input", scheduleRefresh);
   $("#net-clear").addEventListener("click", () => {
-    void send({ type: "clear:net" }).then(clear3);
+    void send({ type: "clear:net" }).then(clear2);
   });
   const filterOf = chipGroup($("#net-filter"), () => {
     const v = filterOf()[0];
@@ -2223,7 +2010,6 @@ function init4() {
     if (id) void openDetail(id);
   });
   const detail = $("#net-detail");
-  init3(detail, () => selectedId ? S.net.get(selectedId) : void 0);
   detail.addEventListener("click", (e) => {
     if (closest(e, '[data-act="back"]')) {
       closeDetail();
@@ -2257,7 +2043,7 @@ function init4() {
   detail.addEventListener("input", (e) => {
     const box = e.target;
     if (!(box instanceof HTMLInputElement) || !box.matches(".find")) return;
-    const pre = $maybe(".body-pre", detail);
+    const pre = $maybe(".body-pre", box.closest("details") ?? detail);
     if (!pre) return;
     const raw = pre.dataset.raw ?? (pre.dataset.raw = pre.textContent ?? "");
     const q = box.value;
@@ -2537,7 +2323,7 @@ function resetView() {
   S.framework = null;
   S.scripts = [];
   reset();
-  clear3();
+  clear2();
   clear();
   setPicking(false);
   clearSourceCache();
@@ -2733,7 +2519,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.url) S.tabUrl = info.url;
   if (info.status === "complete") void connect();
 });
-init4();
+init3();
 onOpenError(openError3);
 init({ request: (id) => {
   selectTab("network");
