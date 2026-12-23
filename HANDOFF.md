@@ -8,7 +8,11 @@ delete this file as things change.
 1. Read `AGENTS.md` (the goal and the rules), then this file.
 2. `git pull`, then `npm ci`, `npm run typecheck`, `npm test`, and
    `npm ci --prefix tests/e2e/fixture` followed by `npm run test:e2e`.
-3. The test plan is `_bmad-output/initiative-click-to-code/test-plan.md`.
+   The browser tests use a free port for their stand-in editor, so they run with
+   a real IDE open. If Playwright's Chromium will not start (it did not on the
+   owner's PC, 2026-12-23), set `CHROMIUM_PATH` to another Chromium's `chrome.exe`.
+3. The test plan is `_bmad-output/initiative-click-to-code/test-plan.md`; what is
+   left is in `_bmad-output/initiative-click-to-code/plan-remaining-and-tests.md`.
 
 ## The one open problem: WebStorm on Windows
 

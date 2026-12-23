@@ -10,7 +10,6 @@ const ROOT = path.resolve(import.meta.dirname, '../..');
 export const FIXTURE = path.join(import.meta.dirname, 'fixture');
 const EXT = path.join(ROOT, 'dist');
 const APP = 'http://localhost:4310';
-const IDE_PORT = 63342;
 
 // The 1-based line of the first occurrence of `text` in a fixture file.
 export function lineOf(file, text) {
@@ -50,9 +49,14 @@ export async function start() {
   let ctx;
   const close = async () => { await ctx?.close(); ide.close(); server.kill(); };
   try {
-    await new Promise((ok, fail) => ide.once('error', fail).listen(IDE_PORT, '127.0.0.1', ok));
+    // A free port the system picks: a real IDE may already hold 63342. The
+    // extension asks the saved port first, so the setting below is enough.
+    await new Promise((ok, fail) => ide.once('error', fail).listen(0, '127.0.0.1', ok));
+    const idePort = ide.address().port;
     ctx = await chromium.launchPersistentContext('', {
-      channel: 'chromium',
+      // CHROMIUM_PATH picks another Chromium build, for a machine where the
+      // one Playwright installs is blocked from starting.
+      ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
       args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
     });
     const api = { failCart: false };
@@ -73,7 +77,7 @@ export async function start() {
     });
 
     const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-    await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), { editor: 'webstorm', idePort: IDE_PORT, root: FIXTURE, roots: { [APP]: FIXTURE } });
+    await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), { editor: 'webstorm', idePort, root: FIXTURE, roots: { [APP]: FIXTURE } });
     const page = ctx.pages()[0] ?? await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
