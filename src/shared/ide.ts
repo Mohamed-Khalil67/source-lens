@@ -11,13 +11,14 @@ export const DEFAULT_IDE_PORT = 63342; // JetBrains' built-in server
 
 // The server takes about 30 requests a minute, then answers 429.
 export const IDE_BUSY = 'The IDE is refusing requests: too many in the last minute. Wait a minute and try again.';
-export type IdeAnswer = 'ok' | 'busy' | 'none';
+// A number is the status of a refusal: something answered, but didn't take it.
+export type IdeAnswer = 'ok' | 'busy' | 'none' | number;
 
 export async function askIdeToOpen(port: number, path: string, line: number, col: number): Promise<IdeAnswer> {
   try {
     const res = await fetch(ideOpenUrl(port, path, line, col), { method: 'GET', cache: 'no-store' });
     if (res.status === 429) return 'busy';
-    return res.ok ? 'ok' : 'none';
+    return res.ok ? 'ok' : res.status;
   } catch {
     return 'none';
   }

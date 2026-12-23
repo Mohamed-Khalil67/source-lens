@@ -8,7 +8,7 @@ async function askIdeToOpen(port2, path, line, col) {
   try {
     const res = await fetch(ideOpenUrl(port2, path, line, col), { method: "GET", cache: "no-store" });
     if (res.status === 429) return "busy";
-    return res.ok ? "ok" : "none";
+    return res.ok ? "ok" : res.status;
   } catch {
     return "none";
   }
@@ -2455,7 +2455,7 @@ $("#ide-test").addEventListener("click", () => {
     const dir = S.settings.root.replaceAll("\\", "/").replace(/\/$/, "");
     const answer = await openViaIde(dir ? `${dir}/package.json` : "package.json", 1, 1);
     if (answer !== "ok") status.dataset.tone = "bad";
-    status.textContent = answer === "busy" ? IDE_BUSY : answer === "ok" ? "WebStorm answered. Check that package.json opened: it answers even when it can't find a file." : `No answer on port ${S.settings.idePort}. Is WebStorm running, with the IDE Remote Control plugin installed?`;
+    status.textContent = answer === "busy" ? IDE_BUSY : answer === "ok" ? "WebStorm answered. Check that package.json opened: it answers even when it can't find a file." : typeof answer === "number" ? `Port ${S.settings.idePort} answered with error ${answer}. ${answer === 404 ? "Install the IDE Remote Control plugin, restart WebStorm, and check package.json is in the project folder." : 'Check "Allow unsigned requests" in WebStorm.'}` : `Nothing answered on port ${S.settings.idePort}. Is WebStorm running? Check its port under Settings, Build, Execution, Deployment, Debugger.`;
   })();
 });
 function siteOrigin(url) {

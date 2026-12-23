@@ -181,7 +181,9 @@ $('#ide-test').addEventListener('click', () => {
     if (answer !== 'ok') status.dataset.tone = 'bad';
     status.textContent = answer === 'busy' ? IDE_BUSY : answer === 'ok'
       ? 'WebStorm answered. Check that package.json opened: it answers even when it can\'t find a file.'
-      : `No answer on port ${S.settings.idePort}. Is WebStorm running, with the IDE Remote Control plugin installed?`;
+      : typeof answer === 'number'
+        ? `Port ${S.settings.idePort} answered with error ${answer}. ${answer === 404 ? 'Install the IDE Remote Control plugin, restart WebStorm, and check package.json is in the project folder.' : 'Check "Allow unsigned requests" in WebStorm.'}`
+        : `Nothing answered on port ${S.settings.idePort}. Is WebStorm running? Check its port under Settings, Build, Execution, Deployment, Debugger.`;
   })();
 });
 

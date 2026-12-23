@@ -11,7 +11,7 @@ async function askIdeToOpen(port, path, line, col) {
   try {
     const res = await fetch(ideOpenUrl(port, path, line, col), { method: "GET", cache: "no-store" });
     if (res.status === 429) return "busy";
-    return res.ok ? "ok" : "none";
+    return res.ok ? "ok" : res.status;
   } catch {
     return "none";
   }
